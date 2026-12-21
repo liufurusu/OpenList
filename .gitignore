@@ -23,6 +23,8 @@ output/
 /bin/*
 *.json
 !renovate.json
+# enhance layer: config templates must be tracked (runtime data stays ignored)
+!enhance/member-service/config.example.json
 /build
 /data/
 /tmp/
