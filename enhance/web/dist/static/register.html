@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会员注册 | OpenList</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(135deg,#e9eefb 0%,#f4f1ff 50%,#e7f4fb 100%);
+    color:#1f2937;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:20px;
+  }
+  .wrap{width:100%;max-width:440px}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:20px;justify-content:center}
+  .brand .logo{
+    width:44px;height:44px;border-radius:12px;
+    background:linear-gradient(135deg,#6366f1,#a855f7);
+    display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:700;
+    box-shadow:0 6px 20px rgba(99,102,241,0.35);
+  }
+  .brand h1{font-size:20px;font-weight:600;color:#1f2937}
+  .card{
+    background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(31,41,55,0.08);
+    padding:28px;
+  }
+  .tag{
+    display:inline-block;font-size:12px;color:#6366f1;background:#eef2ff;
+    border-radius:6px;padding:3px 8px;margin-bottom:8px;
+  }
+  h2{font-size:18px;font-weight:600;margin-bottom:6px}
+  .sub{font-size:13px;color:#6b7280;margin-bottom:18px}
+  .code-badge{
+    display:flex;align-items:center;gap:8px;
+    background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:16px;
+  }
+  .code-badge .label{font-size:12px;color:#6b7280}
+  .code-badge .val{font-family:Menlo,Consolas,monospace;font-weight:700;color:#4338ca;letter-spacing:1px;flex:1}
+  .code-badge .meta{font-size:12px;color:#6b7280}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;color:#374151;margin-bottom:6px;font-weight:500}
+  .field input{
+    width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;
+    background:#fff;transition:all .15s;
+  }
+  .field input:focus{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,0.15)}
+  .field .hint{font-size:12px;color:#9ca3af;margin-top:4px}
+  .err{color:#dc2626;font-size:13px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;display:none}
+  .err.show{display:block}
+  .ok{color:#059669;font-size:13px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;margin-bottom:14px;display:none}
+  .ok.show{display:block}
+  .btn{
+    width:100%;padding:12px;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;
+    background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;
+    transition:transform .15s,box-shadow .15s;
+  }
+  .btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 8px 20px rgba(99,102,241,0.35)}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+  /* 一键注册：白底紫字，与主按钮区分 */
+  .btn.btn-alt{
+    background:#fff;color:#6366f1;border:1px solid #c7d2fe;
+    margin-top:8px;
+  }
+  .btn.btn-alt:hover:not(:disabled){
+    background:#eef2ff;box-shadow:0 6px 14px rgba(99,102,241,0.18);
+  }
+  .btn.btn-alt .kbd{
+    display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;
+    background:#6366f1;color:#fff;font-size:11px;font-weight:600;
+  }
+  .alt{text-align:center;margin-top:14px;font-size:13px;color:#6b7280}
+  .alt a{color:#6366f1;text-decoration:none}
+  .alt a:hover{text-decoration:underline}
+  .loading{text-align:center;padding:40px 20px;color:#6b7280}
+  .spinner{display:inline-block;width:20px;height:20px;border:2px solid #e5e7eb;border-top-color:#6366f1;border-radius:50%;animation:spin .8s linear infinite;vertical-align:middle;margin-right:8px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .errbox{text-align:center;padding:40px 20px}
+  .errbox .big{font-size:48px;margin-bottom:10px}
+  .errbox h3{font-size:18px;margin-bottom:6px}
+  .errbox p{color:#6b7280;font-size:14px}
+  /* 2026-08-21：邀请码无效时显示"返回注册 / 返回登录"两个按钮 */
+  .errbox-actions{display:flex;gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+  .errbox-actions .btn{min-width:130px}
+  .succeed .big{font-size:48px;margin-bottom:10px;text-align:center}
+  .succeed h3{text-align:center;font-size:18px;margin-bottom:10px}
+  .result-list{font-size:13px;color:#374151;background:#f8fafc;border-radius:8px;padding:12px;margin:14px 0}
+  .result-list .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #e5e7eb}
+  .result-list .row:last-child{border:none}
+  .result-list .row .k{color:#6b7280}
+  /* 2026-08-28：注册成功页展示影视线路 + 一键复制 */
+  .routes{
+    margin:14px 0 4px;
+    border:1px solid #e5e7eb;border-radius:10px;
+    background:#f8fafc;padding:12px;
+  }
+  .routes-head{
+    display:flex;justify-content:space-between;align-items:baseline;
+    margin-bottom:8px;gap:8px;flex-wrap:wrap;
+  }
+  .routes-title{font-size:13px;font-weight:600;color:#374151}
+  .routes-sub{font-size:11px;color:#9ca3af}
+  .routes-tabs{
+    display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;
+  }
+  .routes-tabs button{
+    border:1px solid #e5e7eb;background:#fff;color:#374151;
+    font-size:12px;padding:5px 10px;border-radius:999px;cursor:pointer;
+    transition:all .15s;
+  }
+  .routes-tabs button:hover{border-color:#c7d2fe;color:#4338ca}
+  .routes-tabs button.active{
+    background:linear-gradient(135deg,#6366f1,#a855f7);
+    color:#fff;border-color:transparent;
+  }
+  .routes-detail{
+    font-family:Menlo,Consolas,monospace;
+    font-size:13.5px;line-height:1.75;color:#1f2937;
+    background:#fff;border:1px solid #e5e7eb;border-radius:8px;
+    padding:12px 14px;white-space:pre-wrap;word-break:break-all;
+    max-height:190px;overflow:auto;
+  }
+  .routes-actions{
+    display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;
+  }
+  .routes-actions .btn{flex:1;min-width:120px;padding:10px;font-size:13px}
+  .routes-actions .btn.btn-alt{
+    background:linear-gradient(135deg,#6366f1,#a855f7);
+    color:#fff;border:none;
+  }
+  .routes-actions .btn.btn-alt:hover{
+    opacity:.92;
+  }
+  .routes-toast{
+    margin-top:8px;font-size:12px;text-align:center;color:#059669;
+    min-height:18px;opacity:0;transition:opacity .2s;
+  }
+  .routes-toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo">会</div>
+    <h1>会员注册</h1>
+  </div>
+  <div class="card" id="card">
+    <div class="loading" id="loadingBox">
+      <span class="spinner"></span> 正在验证邀请码…
+    </div>
+
+    <div id="formBox" style="display:none">
+      <span class="tag">邀请码注册</span>
+      <h2>创建你的会员账号</h2>
+      <p class="sub">通过邀请码完成注册，注册后自动获得对应会员权限</p>
+
+      <button class="btn btn-alt" id="quickBtn" type="button">一键注册（自动随机用户名，密码 123456）<span class="kbd">推荐</span></button>
+
+      <div class="code-badge" id="codeBadge" style="display:none">
+        <div>
+          <div class="label">邀请码</div>
+          <div class="val" id="codeVal">—</div>
+        </div>
+        <div class="meta" id="codeMeta">—</div>
+      </div>
+
+      <div class="err" id="errBox"></div>
+      <div class="ok" id="okBox"></div>
+
+      <form id="regForm" autocomplete="off">
+        <div class="field">
+          <label for="u">用户名</label>
+          <input id="u" name="username" required minlength="2" maxlength="20" pattern="[A-Za-z0-9_-]+" placeholder="字母/数字/下划线，2-20 位">
+          <div class="hint">字母、数字、下划线、短横线，注册后不可修改</div>
+        </div>
+        <div class="field">
+          <label for="p">密码</label>
+          <input id="p" name="password" type="password" required minlength="6" maxlength="32" placeholder="6-32 位">
+        </div>
+        <div class="field">
+          <label for="p2">确认密码</label>
+          <input id="p2" name="password2" type="password" required minlength="6" maxlength="32" placeholder="再输入一次">
+        </div>
+        <button class="btn" id="subBtn" type="submit">注册并开通会员</button>
+      </form>
+
+      <div class="alt">已有账号？<a href="/@manage">前往登录</a></div>
+    </div>
+
+    <div id="succeedBox" class="succeed" style="display:none">
+      <div class="big">🎉</div>
+      <h3>注册成功</h3>
+      <div class="result-list">
+        <div class="row"><span class="k">用户名</span><span id="rUser"></span></div>
+        <div class="row"><span class="k">会员到期</span><span id="rExpiry"></span></div>
+        <div class="row"><span class="k">会员类型</span><span id="rLabel"></span></div>
+      </div>
+      <div id="routesBox" class="routes" style="display:none">
+        <div class="routes-head">
+          <span class="routes-title">影视线路</span>
+          <span class="routes-sub">点击下方线路可一键复制该条线路信息</span>
+        </div>
+        <div id="routesTabs" class="routes-tabs"></div>
+        <div id="routesDetail" class="routes-detail"></div>
+        <div class="routes-actions">
+          <button class="btn btn-alt" id="copyOneBtn" type="button">复制此线路</button>
+        </div>
+        <div id="routesToast" class="routes-toast"></div>
+      </div>
+      <button class="btn" id="enterBtn">进入会员中心</button>
+    </div>
+
+    <div id="errOnly" class="errbox" style="display:none">
+      <div class="big">⚠️</div>
+      <h3 id="errTitle">无法访问</h3>
+      <p id="errDesc">—</p>
+      <div class="errbox-actions" id="errActions" style="display:none">
+        <button class="btn" id="errGoRegister" type="button">返回注册</button>
+        <button class="btn" id="errGoLogin" type="button">返回登录</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var code = new URLSearchParams(location.search).get('code') || '';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var loadingBox = $('loadingBox'), formBox = $('formBox'), succeedBox = $('succeedBox'), errOnly = $('errOnly');
+  var errBox = $('errBox'), okBox = $('okBox'), codeBadge = $('codeBadge'), codeVal = $('codeVal'), codeMeta = $('codeMeta');
+  var subBtn = $('subBtn'), regForm = $('regForm');
+
+  // 2026-08-28：注册成功后展示影视线路 + 一键复制。
+  // 注册页没有独立 session 状态，线路的「用户名/密码」强制用刚注册成功的账号覆盖。
+  function renderRoutes(mediaLinksRaw, justUser, justPass) {
+    var routes = [];
+    try {
+      var parsed = JSON.parse(mediaLinksRaw || '[]');
+      if (Array.isArray(parsed)) routes = parsed;
+    } catch (eR) {}
+    // 兼容后端返回的是数组还是 JSON 字符串
+    if (!routes.length && Array.isArray(mediaLinksRaw)) routes = mediaLinksRaw;
+    // 过滤掉空对象
+    routes = (routes || []).filter(function (r) { return r && typeof r === 'object'; });
+    if (!routes.length) {
+      // 没有线路配置,整块隐藏,不影响后续「进入会员中心」
+      return;
+    }
+    // 用刚注册的账号覆盖 user/pass(管理员预设里通常写的是演示账号)
+    var _curUser = justUser || '';
+    var _curPass = justPass || '';
+    function _overrideCred(r, i) {
+      var o = {};
+      for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k)) o[k] = r[k];
+      if (_curUser) o.user = _curUser;
+      // 用户没输入密码(兜底)时,密码栏留空,避免出现 "undefined"
+      if (_curPass) o.pass = _curPass;
+      return o;
+    }
+    function fmtRoute(r, i) {
+      var rr = _overrideCred(r, i);
+      var name = rr.name || ('线路' + ((i || 0) + 1));
+      var type = rr.type ? String(rr.type).toUpperCase() : 'WebDAV';
+      return [
+        '类型：' + type,
+        '名称：' + name,
+        '协议：' + (rr.proto || ''),
+        '——' + name + '——',
+        '地址：' + (rr.host || ''),
+        '端口：' + (rr.port || ''),
+        '用户名：' + (rr.user || ''),
+        '密码：' + (rr.pass || ''),
+        '路径：' + (rr.path || '')
+      ].join('\n');
+    }
+    function copyText(t) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(t);
+      }
+      // 兜底:execCommand
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = t;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Promise.resolve();
+      } catch (eC) {
+        return Promise.reject(eC);
+      }
+    }
+    function showToast(msg) {
+      var t = $('routesToast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(showToast._tid);
+      showToast._tid = setTimeout(function () {
+        t.classList.remove('show');
+        t.textContent = '';
+      }, 1800);
+    }
+    var _active = 0;
+    var tabsEl = $('routesTabs');
+    var detailEl = $('routesDetail');
+    function paintTabs() {
+      tabsEl.innerHTML = routes.map(function (r, i) {
+        var label = r.name || ('线路' + (i + 1));
+        return '<button type="button" class="' + (i === _active ? 'active' : '') + '" data-tab="' + i + '">' +
+               _escapeHtml(label) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(tabsEl.querySelectorAll('button'), function (btn) {
+        btn.addEventListener('click', function () {
+          _active = parseInt(btn.getAttribute('data-tab'), 10) || 0;
+          paintTabs();
+          paintDetail();
+        });
+      });
+    }
+    function paintDetail() {
+      var r = routes[_active];
+      if (!r) return;
+      detailEl.textContent = fmtRoute(r, _active);
+    }
+    $('routesBox').style.display = 'block';
+    paintTabs();
+    paintDetail();
+    $('copyOneBtn').onclick = function () {
+      var r = routes[_active];
+      if (!r) return;
+      copyText(fmtRoute(r, _active)).then(function () {
+        showToast('已复制：' + (r.name || ('线路' + (_active + 1))));
+      }).catch(function () { showToast('复制失败,请手动选取'); });
+    };
+  }
+  function _escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function showErr(msg) {
+    errBox.textContent = msg;
+    errBox.classList.add('show');
+    okBox.classList.remove('show');
+  }
+  function showOk(msg) {
+    okBox.textContent = msg;
+    okBox.classList.add('show');
+    errBox.classList.remove('show');
+  }
+  function fmtDate(s) {
+    // 兼容 null/undefined/空/0 → "永久"
+    if (s === null || s === undefined || s === '' || s === 0) return '永久';
+    // s 可能是数字（Unix 秒）或字符串（RFC3339，例如 "2026-09-15T00:00:00Z"）
+    var d = new Date(typeof s === 'number' ? s * 1000 : s);
+    if (isNaN(d.getTime())) return '永久';
+    var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  // 2026-08-22：与 member_panel.html 共享同一个 Client-Id，确保注册时创建的
+  // session 与后续 API 请求使用一致的 device_key，避免显示两个会话。
+  function getOrCreateClientId() {
+    try {
+      var k = 'memberPanelClientId';
+      var v = localStorage.getItem(k);
+      if (v && v.length >= 8 && v.length <= 128) return v;
+      var nv;
+      try { nv = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ''; } catch (eC) { nv = ''; }
+      if (!nv) {
+        nv = 'mp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      }
+      localStorage.setItem(k, nv);
+      return nv;
+    } catch (eG) {
+      return 'mp-fallback-' + Date.now().toString(36);
+    }
+  }
+
+  function fatal(title, desc) {
+    loadingBox.style.display = 'none';
+    errOnly.style.display = 'block';
+    $('errTitle').textContent = title;
+    $('errDesc').textContent = desc || '';
+    // 2026-08-21：邀请码无效时显示"返回注册 / 返回登录"两个按钮：
+    // - 返回注册：跳到 @manage 登录页里的"注册" tab（不传邀请码，让用户自己重填）；
+    // - 返回登录：跳到 @manage 登录页里的"登录" tab。
+    // URL hash #login / #register 会被 member_panel.html 解析并切到对应 tab。
+    var actions = $('errActions');
+    if (actions) {
+      actions.style.display = 'flex';
+      $('errGoRegister').onclick = function () { location.href = '/static/member_panel.html#register'; };
+      $('errGoLogin').onclick = function () { location.href = '/static/member_panel.html#login'; };
+    }
+  }
+
+  function proceed(inv) {
+    loadingBox.style.display = 'none';
+    formBox.style.display = 'block';
+    if (inv) {
+      codeBadge.style.display = 'flex';
+      codeVal.textContent = inv.code || code;
+      var meta = [];
+      if (inv.group_name) meta.push(inv.group_name);
+      if (inv.duration_label) meta.push(inv.duration_label);
+      if (inv.max_uses > 0) meta.push('剩余 ' + Math.max(0, (inv.max_uses - (inv.used_count || 0))) + '/' + inv.max_uses);
+      codeMeta.textContent = meta.join(' · ') || '邀请码有效';
+    }
+  }
+
+  function validate() {
+    if (!code) {
+      fatal('缺少邀请码', '请使用完整的邀请码链接打开此页面');
+      return;
+    }
+    fetch('/api/public/invite/validate?code=' + encodeURIComponent(code))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.code !== 200) throw new Error(j.message || '邀请码无效');
+        proceed(j.data);
+      })
+      .catch(function (e) {
+        fatal('邀请码无效', e.message || '请检查链接或联系管理员');
+      });
+  }
+
+  regForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errBox.classList.remove('show');
+    okBox.classList.remove('show');
+
+    var u = $('u').value.trim();
+    var p = $('p').value;
+    var p2 = $('p2').value;
+    if (!u || !p) { showErr('请填写用户名和密码'); return; }
+    if (!/^[A-Za-z0-9_-]{2,20}$/.test(u)) { showErr('用户名只能包含字母、数字、下划线、短横线（2-20 位）'); return; }
+    if (p.length < 6) { showErr('密码至少 6 位'); return; }
+    if (p !== p2) { showErr('两次输入的密码不一致'); return; }
+
+    subBtn.disabled = true;
+    subBtn.textContent = '注册中…';
+
+    fetch('/api/public/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Client-Id': getOrCreateClientId() },
+      body: JSON.stringify({ code: code, username: u, password: p })
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok || x.j.code !== 200) throw new Error(x.j.message || '注册失败');
+        var d = x.j.data || {};
+        $('rUser').textContent = d.user && d.user.username || u;
+        $('rExpiry').textContent = fmtDate(d.expiry);
+        $('rLabel').textContent = d.label || '已开通';
+        formBox.style.display = 'none';
+        succeedBox.style.display = 'block';
+        // 2026-08-28：注册成功后展示影视线路（来自后端 media_links 配置）+ 一键复制。
+        // 线路里的 user/pass 用刚注册的账号覆盖,避免展示管理员配置里的演示账号。
+        try {
+          renderRoutes(d.media_links, (d.user && d.user.username) || u, p);
+        } catch (eR1) {}
+        // 2026-08-21：自动登录修复。
+        // 原版写 localStorage['mp_token']，但 member_panel.html 的 getToken() 只读
+        // localStorage['token']（同源一致），导致点"进入会员中心"还要再登录一次。
+        // 修复：把 token 写进统一的 'token' key；并把用户名/密码也持久化（与登录逻辑一致），
+        // 这样进入会员中心时无需重新输入密码。
+        try {
+          localStorage.setItem('token', d.token || '');
+          if (d.user && d.user.username) {
+            localStorage.setItem('memberPanelUser', d.user.username);
+            localStorage.setItem('memberPanelPass', p);
+          }
+        } catch (eS) {}
+        $('enterBtn').onclick = function () {
+          // 把 token 放进 URL hash 作为冗余通道——同一浏览器相邻标签的 localStorage
+          // 通常共享，但跨上下文时 hash 更稳；member_panel.html 也会从 hash 读一次。
+          location.href = '/static/member_panel.html#token=' + encodeURIComponent(d.token || '');
+        };
+      })
+      .catch(function (e) {
+        showErr(e.message || '注册失败');
+        subBtn.disabled = false;
+        subBtn.textContent = '注册并开通会员';
+      });
+  });
+
+  // 2026-08-21：一键注册（自动随机用户名 + 固定密码 123456）。
+  // 用户体验：用户访问 ?code=xxx 注册页 → 点本按钮 → 自动生成 user_<6位随机> → 密码 123456 → 直接提交，
+  // 与原注册走同一个 /api/public/register 流程，注册成功后同样自动登录。
+  function randUsername() {
+    var chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    var s = '';
+    for (var i = 0; i < 6; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+    return 'user_' + s;
+  }
+  var quickBtn = $('quickBtn');
+  if (quickBtn) {
+    quickBtn.addEventListener('click', function () {
+      if (!code) { showErr('缺少邀请码'); return; }
+      errBox.classList.remove('show');
+      okBox.classList.remove('show');
+      var u = randUsername();
+      var p = '123456';
+      $('u').value = u;
+      $('p').value = p;
+      $('p2').value = p;
+      subBtn.disabled = true;
+      quickBtn.disabled = true;
+      subBtn.textContent = '一键注册中…';
+      fetch('/api/public/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Client-Id': getOrCreateClientId() },
+        body: JSON.stringify({ code: code, username: u, password: p })
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (x) {
+          if (!x.ok || x.j.code !== 200) throw new Error(x.j.message || '注册失败');
+          var d = x.j.data || {};
+          $('rUser').textContent = (d.user && d.user.username) || u;
+          $('rExpiry').textContent = fmtDate(d.expiry);
+          $('rLabel').textContent = d.label || '已开通';
+          formBox.style.display = 'none';
+          succeedBox.style.display = 'block';
+          // 2026-08-28：一键注册成功后同样展示影视线路。
+          try {
+            renderRoutes(d.media_links, (d.user && d.user.username) || u, p);
+          } catch (eR2) {}
+          try {
+            localStorage.setItem('token', d.token || '');
+            if (d.user && d.user.username) {
+              localStorage.setItem('memberPanelUser', d.user.username);
+              localStorage.setItem('memberPanelPass', p);
+            }
+          } catch (eS) {}
+          $('enterBtn').onclick = function () {
+            location.href = '/static/member_panel.html#token=' + encodeURIComponent(d.token || '');
+          };
+        })
+        .catch(function (e) {
+          showErr(e.message || '一键注册失败（可能用户名已被占用，请重试）');
+          subBtn.disabled = false;
+          subBtn.textContent = '注册并开通会员';
+          quickBtn.disabled = false;
+        });
+    });
+  }
+
+  validate();
+})();
+</script>
+</body>
+</html>

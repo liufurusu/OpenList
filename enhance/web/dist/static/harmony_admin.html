@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>139 和谐文件管理 - OpenList</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d212b; --line:#262b36;
+    --txt:#e6e9ef; --muted:#8b93a7; --pri:#3b82f6; --pri2:#2563eb;
+    --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--txt);font-size:14px}
+  a{color:var(--pri);text-decoration:none}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0;font-weight:600}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:14px}
+  .card h2{font-size:15px;margin:0 0 10px;font-weight:600}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:4px;min-width:130px}
+  .field label{font-size:12px;color:var(--muted)}
+  input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:7px 9px;font-size:13px;font-family:inherit}
+  input[type=checkbox]{width:auto}
+  input:focus,select:focus{outline:none;border-color:var(--pri)}
+  .btn{background:var(--pri);color:#fff;border:none;border-radius:7px;padding:8px 13px;cursor:pointer;font-size:13px}
+  .btn:hover{background:var(--pri2)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  .btn.ghost:hover{border-color:var(--pri);color:var(--pri)}
+  .btn.danger{background:transparent;border:1px solid var(--err);color:var(--err)}
+  .btn.danger:hover{background:var(--err);color:#fff}
+  .btn.sm{padding:5px 9px;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:500;font-size:12px;white-space:nowrap}
+  tr:hover td{background:var(--panel2)}
+  .path{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--muted);word-break:break-all}
+  .tag{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;border:1px solid var(--line);white-space:nowrap}
+  .tag.err{color:var(--err);border-color:var(--err)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)}
+  .tag.warn{color:var(--warn);border-color:var(--warn)}
+  .msg{margin-top:8px;font-size:12.5px;color:var(--muted);white-space:pre-wrap;word-break:break-all}
+  .msg.err{color:#fca5a5}.msg.ok{color:#86efac}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+  .login{max-width:360px;margin:12vh auto}
+  .login .card{padding:24px}
+  .login input{width:100%;margin-bottom:10px}
+  .empty{text-align:center;color:var(--muted);padding:26px}
+  .chk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+  .scroll{overflow:auto;max-height:52vh}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+  var BASE = (function(){
+    var p = location.pathname;
+    var i = p.indexOf('/@harmony-admin');
+    return i > 0 ? p.slice(0, i) : '';
+  })();
+  var API = BASE + '/api/admin/harmony';
+  var pendingIds = null;
+
+  function token(){ return localStorage.getItem('ol_token') || localStorage.getItem('token') || ''; }
+  function setToken(t){
+    if (t) { try { localStorage.setItem('ol_token', t); } catch(e){} }
+  }
+  function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function fmtSize(n){
+    n = Number(n)||0; var u=['B','KB','MB','GB','TB','PB'], i=0;
+    while(n>=1024 && i<u.length-1){ n/=1024; i++; }
+    return (i===0 ? n : n.toFixed(2)) + ' ' + u[i];
+  }
+  function fmtTime(t){ if(!t) return '—'; try{ return new Date(t).toLocaleString(); }catch(e){ return t; } }
+
+  function call(method, path, data){
+    var headers = { 'Content-Type': 'application/json' };
+    var tk = token();
+    if (tk) headers['Authorization'] = tk;
+    var opts = { method: method, headers: headers };
+    if (data !== undefined) opts.body = JSON.stringify(data);
+    return fetch(API + path, opts).then(function(r){
+      return r.json().catch(function(){return null;}).then(function(j){
+        if (!j || j.code !== 200){
+          if (r.status === 401 || r.status === 403 || (j && (j.code === 401 || j.code === 403))) {
+            var e = new Error('未登录或无权限'); e.needLogin = true; throw e;
+          }
+          throw new Error((j && j.message) ? j.message : ('HTTP ' + r.status));
+        }
+        return j.data;
+      });
+    });
+  }
+
+  function showLogin(msg){
+    document.getElementById('app').innerHTML = `
+      <div class="login"><div class="card">
+        <h2 style="margin:0 0 14px;font-size:17px">139 和谐文件管理 · 登录</h2>
+        <div class="msg err" id="loginErr" style="${msg?'':'display:none'}">${esc(msg||'')}</div>
+        <input id="u" placeholder="管理员用户名" autocomplete="username" />
+        <input id="p" type="password" placeholder="密码" autocomplete="current-password" />
+        <button class="btn" id="loginBtn" style="width:100%">登录</button>
+        <div class="hint">使用管理员账号登录后管理和谐记录、扫描与洗码重传。</div>
+      </div></div>`;
+    document.getElementById('loginBtn').onclick = function(){
+      var u = document.getElementById('u').value.trim();
+      var p = document.getElementById('p').value;
+      fetch(BASE + '/api/auth/login', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({username:u, password:p})
+      }).then(function(r){ return r.json(); }).then(function(j){
+        if (j && j.code === 200 && j.data && j.data.token) { setToken(j.data.token); render(); }
+        else { showLogin((j && j.message) || '登录失败'); }
+      }).catch(function(e){ showLogin('登录失败：' + e.message); });
+    };
+    document.getElementById('p').addEventListener('keydown', function(e){ if(e.key==='Enter') document.getElementById('loginBtn').click(); });
+  }
+
+  var state = { records: [], storages: [], storageMp: '', rootPath: '/', recursive: true };
+
+  function render(){
+    document.getElementById('app').innerHTML = `
+      <div class="wrap">
+        <header>
+          <h1>139 和谐文件管理</h1>
+          <div class="row">
+            <a href="${BASE}/@manage/tasks/copy" class="btn ghost sm">返回复制任务</a>
+            <button class="btn ghost sm" id="btnRefresh">刷新记录</button>
+          </div>
+        </header>
+
+        <div class="card">
+          <h2>扫描 139 网盘和谐文件（auditResult == 3）</h2>
+          <div class="row">
+            <div class="field" style="min-width:230px">
+              <label>139 存储</label>
+              <select id="scanStorage"><option value="">加载中…</option></select>
+            </div>
+            <div class="field" style="min-width:200px">
+              <label>起始路径（存储内）</label>
+              <input id="scanRoot" value="/" placeholder="/ 或 /电影" />
+            </div>
+            <label class="chk"><input type="checkbox" id="scanRecursive" checked /> 递归子目录</label>
+            <button class="btn" id="btnScan">开始扫描</button>
+          </div>
+          <div class="hint">扫描只读取云端目录元数据，不下载文件；发现和谐文件后会写入和谐记录，后续上传命中记录会自动跳过。</div>
+          <div class="msg" id="scanMsg"></div>
+        </div>
+
+        <div class="card">
+          <h2>洗码并重传（AntiHash）</h2>
+          <div class="row">
+            <div class="field" style="min-width:320px">
+              <label>源文件路径（OpenList 路径，手工洗码上传时填写）</label>
+              <input id="washSrc" placeholder="例如 /夸克/电影/xxx.mkv" />
+            </div>
+            <div class="field" style="min-width:320px">
+              <label>139 目标目录（OpenList 路径）</label>
+              <input id="washDst" placeholder="例如 /139/电影" />
+            </div>
+            <div class="field" style="min-width:120px">
+              <label>洗码内容（AntiHash）</label>
+              <input id="washCode" value="AntiHash" />
+            </div>
+            <div class="field" style="min-width:120px">
+              <label>文件名追加后缀（可选）</label>
+              <input id="washSuffix" placeholder="如 .iso，留空不改名" />
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="btnWashSelected">洗码并重传选中记录</button>
+            <button class="btn ghost" id="btnWashManual">按上方源路径手工洗码上传</button>
+          </div>
+          <div class="hint">洗码会在文件末尾追加内容并改变 SHA256（可选追加文件名后缀），上传时绕过“和谐跳过”，并以复制任务形式出现在复制任务列表中。记录中的“源路径”来自上传被跳过时记录的来源路径。</div>
+          <div class="msg" id="washMsg"></div>
+        </div>
+
+        <div class="card">
+          <h2>和谐记录 <span style="font-weight:400;color:var(--muted);font-size:12px" id="recCount"></span></h2>
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn ghost sm" id="btnSelectAll">全选</button>
+            <button class="btn ghost sm" id="btnSelectNone">清空选择</button>
+            <button class="btn danger sm" id="btnDelete">删除选中记录</button>
+          </div>
+          <div class="scroll" id="recWrap"></div>
+        </div>
+      </div>`;
+
+    document.getElementById('btnRefresh').onclick = function(){ loadRecords(); };
+    document.getElementById('btnScan').onclick = doScan;
+    document.getElementById('btnWashSelected').onclick = function(){ doWash(true); };
+    document.getElementById('btnWashManual').onclick = function(){ doWash(false); };
+    document.getElementById('btnDelete').onclick = doDelete;
+    document.getElementById('btnSelectAll').onclick = function(){ toggleAll(true); };
+    document.getElementById('btnSelectNone').onclick = function(){ toggleAll(false); };
+    loadStorages();
+    loadRecords();
+  }
+
+  function loadStorages(){
+    var sel = document.getElementById('scanStorage');
+    if (!sel) return;
+    fetch(BASE + '/api/admin/storage/list?page=1&per_page=200', {
+      headers: token() ? {'Authorization': token()} : {}
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if (!j || j.code !== 200) throw new Error('load storages failed');
+      var content = (j.data && (j.data.content || j.data)) || [];
+      var list = Array.isArray(content) ? content : [];
+      state.storages = list;
+      var opts = ['<option value="">请选择 139 存储</option>'];
+      list.forEach(function(s){
+        var label = s.mount_path + ' (' + s.driver + ')';
+        opts.push('<option value="'+esc(s.mount_path)+'">'+esc(label)+'</option>');
+      });
+      sel.innerHTML = opts.join('');
+      var preferred = state.storageMp || (list.filter(function(s){ return s.driver === '139Yun' || s.driver === '139YunPersonalNew'; })[0] || {}).mount_path || '';
+      if (preferred) sel.value = preferred;
+    }).catch(function(){
+      if (sel) sel.innerHTML = '<option value="">无法加载存储，请手动填写（见下方输入）</option>';
+    });
+  }
+
+  function loadRecords(){
+    var wrap = document.getElementById('recWrap');
+    if (!wrap) return;
+    wrap.innerHTML = '<div class="empty">加载中…</div>';
+    call('GET', '/list').then(function(records){
+      state.records = records || [];
+      renderRecords();
+    }).catch(function(err){
+      if (err.needLogin) return showLogin();
+      wrap.innerHTML = '<div class="empty">加载失败：' + esc(err.message) + '</div>';
+    });
+  }
+
+  function renderRecords(){
+    var wrap = document.getElementById('recWrap');
+    var list = state.records || [];
+    document.getElementById('recCount').textContent = '共 ' + list.length + ' 条';
+    if (!list.length){ wrap.innerHTML = '<div class="empty">暂无和谐记录，可先点击上方“开始扫描”或等待上传命中自动记录。</div>'; return; }
+    var rows = list.map(function(r){
+      var status = r.washed_at ? '<span class="tag ok">已洗码</span>' : '<span class="tag err">和谐</span>';
+      return `<tr>
+        <td><input type="checkbox" class="rec-chk" value="${r.id}" ${pendingIds && pendingIds.indexOf(Number(r.id))>=0?'checked':''}></td>
+        <td>${r.id}</td>
+        <td>${esc(r.name)}</td>
+        <td class="path">${esc(r.path || '—')}<br>${r.target_dir ? '目标目录: '+esc(r.target_dir) : ''}</td>
+        <td class="path">${r.source_path ? esc(r.source_path) : '<span style="color:var(--warn)">（无源路径）</span>'}</td>
+        <td>${fmtSize(r.size)}</td>
+        <td class="path">${esc(r.sha256 || '—')}</td>
+        <td>${status}<br><span class="path">${esc(r.reason || '')}</span></td>
+        <td class="path">${fmtTime(r.updated_at)}</td>
+      </tr>`;
+    }).join('');
+    wrap.innerHTML = `<table><thead><tr>
+      <th></th><th>ID</th><th>文件名</th><th>云端路径 / 目标目录</th><th>源路径</th><th>大小</th><th>SHA256</th><th>状态 / 原因</th><th>更新时间</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function selectedIds(){
+    var arr = [];
+    document.querySelectorAll('.rec-chk:checked').forEach(function(el){ arr.push(Number(el.value)); });
+    return arr;
+  }
+  function toggleAll(v){ document.querySelectorAll('.rec-chk').forEach(function(el){ el.checked = v; }); }
+
+  function doScan(){
+    var sel = document.getElementById('scanStorage');
+    var storageMp = (sel && sel.value) || '';
+    var root = (document.getElementById('scanRoot').value || '/').trim();
+    var rec = document.getElementById('scanRecursive').checked;
+    var msg = document.getElementById('scanMsg');
+    if (!storageMp) {
+      var manual = prompt('未选择存储，请填写 139 存储的挂载路径（例如 /139）：', state.storageMp || '');
+      if (!manual) { msg.className='msg err'; msg.textContent='请先选择或填写 139 存储挂载路径'; return; }
+      storageMp = manual.trim();
+    }
+    state.storageMp = storageMp; state.rootPath = root;
+    msg.className = 'msg'; msg.textContent = '正在扫描，请稍候（目录很多时可能需要一些时间）…';
+    var btn = document.getElementById('btnScan'); btn.disabled = true;
+    call('POST', '/scan', { storage_mp: storageMp, root_path: root, recursive: rec }).then(function(d){
+      msg.className = 'msg ok';
+      msg.textContent = '扫描完成：共检查 ' + d.scanned_files + ' 个文件，发现和谐文件 ' + d.harmonized + ' 个，已保存记录 ' + d.saved + ' 条。';
+      loadRecords();
+    }).catch(function(err){
+      if (err.needLogin) return showLogin();
+      msg.className = 'msg err'; msg.textContent = '扫描失败：' + err.message;
+    }).finally(function(){ btn.disabled = false; });
+  }
+
+  function doWash(selected){
+    var msg = document.getElementById('washMsg');
+    var code = (document.getElementById('washCode').value || 'AntiHash').trim() || 'AntiHash';
+    var suffix = (document.getElementById('washSuffix').value || '').trim();
+    var payload = { code: code, suffix: suffix };
+    if (selected){
+      var ids = selectedIds();
+      if (!ids.length) { msg.className='msg err'; msg.textContent='请先在下方记录列表勾选要洗码重传的记录'; return; }
+      payload.ids = ids;
+    } else {
+      var src = (document.getElementById('washSrc').value || '').trim();
+      var dst = (document.getElementById('washDst').value || '').trim();
+      if (!src || !dst) { msg.className='msg err'; msg.textContent='请填写源文件路径和 139 目标目录'; return; }
+      payload.source_path = src; payload.target_dir = dst;
+    }
+    msg.className='msg'; msg.textContent='正在创建洗码重传任务…';
+    call('POST', '/wash', payload).then(function(d){
+      var lines = [];
+      if (d.created && d.created.length){
+        lines.push('已创建 ' + d.created.length + ' 个洗码重传复制任务（可在复制任务列表查看进度）：');
+        d.created.forEach(function(x){ lines.push('  ' + x.source + '  ->  ' + x.target); });
+      }
+      if (d.failed && d.failed.length){
+        lines.push('失败 ' + d.failed.length + ' 项：');
+        d.failed.forEach(function(x){ lines.push('  ' + x); });
+      }
+      msg.className = (d.failed && d.failed.length) ? 'msg err' : 'msg ok';
+      msg.textContent = lines.join('\n');
+      if (d.created && d.created.length) setTimeout(loadRecords, 800);
+    }).catch(function(err){
+      if (err.needLogin) return showLogin();
+      msg.className='msg err'; msg.textContent='创建失败：' + err.message;
+    });
+  }
+
+  function doDelete(){
+    var ids = selectedIds();
+    if (!ids.length) return;
+    if (!confirm('确定删除选中的 ' + ids.length + ' 条和谐记录？（删除后不再按这些记录跳过上传）')) return;
+    call('POST', '/delete', { ids: ids }).then(function(){
+      pendingIds = null;
+      loadRecords();
+    }).catch(function(err){
+      if (err.needLogin) return showLogin();
+      alert('删除失败：' + err.message);
+    });
+  }
+
+  // 初始化：验证登录状态
+  if (!token()) { showLogin(); } else { render(); }
+})();
+</script>
+</body>
+</html>

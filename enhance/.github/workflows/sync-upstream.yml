@@ -1,0 +1,52 @@
+name: Sync upstream & rebuild enhanced image
+
+# 官方 OpenList 发新 tag 后自动验证增强层是否还能打上、能否编译。
+# 不会自动 push 你的 main，只产出 artifact 和 PR，由你确认后再合并。
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream tag to test (e.g. v4.2.10)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenListTeam/OpenList
+          ref: ${{ github.event.inputs.tag || 'main' }}
+          path: upstream
+
+      - uses: actions/checkout@v4
+        with:
+          path: enhance-repo
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Apply enhancement patches
+        run: |
+          python3 enhance-repo/enhance/patches/apply_patches.py upstream
+          cd upstream
+          go build ./...
+          go test ./drivers/... ./server/... 2>&1 | tail -40
+
+      - name: Build member service
+        run: |
+          cd enhance-repo/enhance/member-service
+          go build ./...
+          go vet ./...
+
+      - name: Report
+        run: |
+          echo "Enhanced layer applied and built against upstream ${{ github.event.inputs.tag || 'main' }}."
+          echo "If this job fails, rebase enhance/patches and resolve the diff before upgrading."

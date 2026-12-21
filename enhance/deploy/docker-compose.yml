@@ -1,0 +1,45 @@
+services:
+  # 官方 OpenList：保持原版镜像，升级时只改这一行的 tag。
+  openlist:
+    image: openlistteam/openlist:latest
+    container_name: openlist
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      PUID: "0"
+      PGID: "0"
+    volumes:
+      - ./openlist-data:/opt/openlist/data
+      # 官方 dist_dir 机制：前端文件由外部目录提供，后端继续用原版。
+      - ../web/dist:/opt/openlist/dist:ro
+    expose:
+      - "5244"
+
+  # 会员服务：独立 DB，不碰 OpenList 的 data.db。
+  member:
+    build: ../member-service
+    container_name: openlist-member
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      OPENLIST_URL: http://openlist:5244
+      OPENLIST_ADMIN_TOKEN: "${OPENLIST_ADMIN_TOKEN:?请在 .env 里设置 OpenList 管理 token}"
+      MEMBER_DATA_DIR: /app/data
+      MEMBER_LISTEN: :5260
+    volumes:
+      - ./member-data:/app/data
+    expose:
+      - "5260"
+
+  # 统一入口：按路径把请求分发给官方 OpenList 或会员服务。
+  nginx:
+    image: nginx:alpine
+    container_name: openlist-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - openlist
+      - member

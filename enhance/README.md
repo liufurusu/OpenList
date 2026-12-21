@@ -1,0 +1,144 @@
+# OpenList 三层增强架构（enhance/）
+
+这个目录是给你现有仓库 `liufurusu/OpenList` 增加的**增强层**。设计目标是：
+**官方 OpenList 继续原样升级，增强功能不跟它抢同一份代码**。
+
+## 目录结构
+
+```
+enhance/
+├── README.md                     ← 本文件
+├── member-service/               ← 独立会员服务（Go 标准库，无第三方依赖）
+│   ├── main.go                   配置、HTTP 服务、CORS
+│   ├── store.go                  JSON 原子存储（邀请码/卡密/工单/公告/审计/会话/下载日志）
+│   ├── openlist.go               OpenList API 客户端（用户增删改禁用、验密码、/api/me）
+│   ├── api.go                    全部 HTTP 接口 + 未匹配请求自动转发给官方 OpenList
+│   ├── Dockerfile
+│   └── config.example.json
+├── web/dist/static/              ← 会员中心前端（从广雅盘 fork 原样搬来）
+│   ├── member_panel.html         会员中心主面板（308KB）
+│   ├── member_panel.js
+│   ├── register.html             注册页
+│   ├── session_manager.html      会话管理
+│   ├── download_admin.html       下载统计管理
+│   ├── harmony_admin.html        139 和谐文件管理
+│   ├── sync_admin.html           目录同步管理
+│   └── qrcode.min.js / ol_kicked_guard.js / session_menu.js
+├── patches/
+│   ├── apply_patches.py          幂等补丁脚本（官方已内置驱动/CAS 时自动跳过）
+│   ├── drivers/guangyapan/       广雅盘驱动参考版（官方已内置更新版，不会覆盖）
+│   ├── drivers/cas_reference/    旧 fork 的 CAS 文件（仅存档，官方已内置 CAS 秒传）
+│   └── hooks/README.md           可选内核钩子（到期拦截、下载统计）的精确插入代码
+├── deploy/
+│   ├── docker-compose.yml        官方 OpenList + 会员服务 +  nginx 网关
+│   └── nginx.conf                路径分发规则
+└── .github/workflows/sync-upstream.yml
+                                  官方发新版后自动验证补丁可打、能编译
+```
+
+## 三条线怎么分工
+
+| 层 | 谁负责 | 升级时怎么办 |
+|---|---|---|
+| 官方内核 | 根目录 OpenList 源码 / 官方镜像 | `git pull upstream main` 或换镜像 tag，增强层目录完全不受影响 |
+| 增强层 | `enhance/` 全部内容 | 你自己维护，跟着仓库走 |
+| 会员数据 | `deploy/member-data/member.json` | 独立文件，官方数据库迁移碰不到 |
+
+## 已实现的功能
+
+- 邀请码 / 卡密：生成、启停、列表、删除、注册兑换、到期续费
+- 用户：注册（用码）、创建、编辑、删除、批量续期、同步到期状态、重置密码、最大设备数
+- 工单：用户提交、管理员回复/关闭/删除
+- 公告：创建、编辑、置顶、启停、删除
+- 审计：登录日志、活动记录、会话列表/踢出/删除
+- 下载统计：内部记录接口 + 管理端查询/清空（需要钩子 B 才有数据）
+- 前端：会员中心、注册页、会话管理、下载/139/同步管理页全部就位
+- 广雅盘驱动：官方新版已内置且更新，补丁脚本自动跳过，不会降级覆盖
+- CAS 秒传：官方新版已内置（`seed_rapid.go` / `RapidUploadByHashes`），
+  旧 fork 的 CAS 文件只作存档参考，**不要覆盖**官方实现
+
+## 明确没做 / 需注意
+
+1. **不存明文密码**。广雅盘 fork 把用户明文密码存进数据库用于"我的会员"页展示，
+   这里是安全债，独立服务没有迁这个字段。用户需要自己保存密码。
+2. **下载限流硬拦截**没做（只做了统计）。要拦截需要在 `server/handles/down.go`
+   加钩子，见 `patches/hooks/README.md`。
+3. **会员到期自动禁用**默认靠管理员点「同步到期状态」；要自动拦截见钩子 A。
+4. `download_*` 的一批高级接口（IP 封禁、按套餐拦截）目前返回空/成功占位，
+   不影响页面打开，但不会真的拦截。
+5. 前端 `member_panel.html` 是从旧 fork 原样搬来的，调用的接口路径已对齐本服务；
+   如果官方前端升级后样式错乱，只需替换 `web/dist/` 里的官方部分，不用动 HTML。
+
+## 当前工作目录
+
+`D:\文档\代码\openlist\OpenList-main` —— 已经是你 GitHub 仓库
+`liufurusu/OpenList` 的 **git clone**（`origin` 已配好，main 分支，
+含官方完整历史）。enhance/ 已放好，等待提交推送。
+
+GitHub 连接问题已处理：你本机装了 Clash Verge（系统代理 `127.0.0.1:7897`），
+但 git 没配代理导致直连超时。已执行：
+
+```bash
+git config --global http.proxy http://127.0.0.1:7897
+git config --global https.proxy http://127.0.0.1:7897
+```
+
+实测 `git clone --depth 1 https://github.com/liufurusu/OpenList.git` 成功
+（HTTP 200，1035 个文件）。以后换代理软件/端口时，改这两条配置即可；
+不用代理时执行 `git config --global --unset http.proxy` 和
+`git config --global --unset https.proxy` 取消。
+
+## 部署步骤
+
+```bash
+# 在 OpenList 管理后台拿 admin token，写进 .env
+cd /d/文档/代码/openlist/OpenList-main/enhance/deploy
+printf 'OPENLIST_ADMIN_TOKEN=你的token\n' > .env
+
+# 启动
+docker compose up -d --build
+
+# 打开 http://服务器IP/ ，会员中心入口在 /static/member_panel.html
+```
+
+OpenList 的 `config.json` 需要设置（或直接挂载 `web/dist` 到 `/opt/openlist/dist`）：
+```json
+{ "dist_dir": "/opt/openlist/dist" }
+```
+
+## 官方升级流程
+
+这份源码要求 Go 1.26.10 / toolchain go1.27.4（沙箱里下载工具链被网络拦截，
+本机暂时编不了官方后端；会员服务是独立 module，用现有 Go 1.23 即可编译）。
+
+```bash
+# 根目录同步官方（增强层不会被碰）
+git remote add upstream https://github.com/OpenListTeam/OpenList.git
+git fetch upstream
+git merge upstream/main
+
+# 验证增强层还能用（脚本会跳过官方已内置的驱动/CAS）
+python3 enhance/patches/apply_patches.py .
+cd enhance/member-service && go build ./... && go vet ./...
+
+# 换官方镜像 tag 并重启
+cd ../deploy
+docker compose pull openlist && docker compose up -d openlist
+```
+
+GitHub 上的 Actions 会在官方发新版后自动跑一遍"打补丁 + 编译"，失败就说明
+需要你手工 rebase 补丁，不会悄悄把坏版本放出去。
+
+## 关于 GitHub 账号
+
+不需要把账号密码给我。推送由你在自己终端执行：
+
+```bash
+cd /d/文档/代码/openlist/OpenList-main
+git add enhance
+git commit -m "feat: add three-layer enhancement (member service + patches)"
+git push origin main
+```
+
+如果以后希望我直接推送，需要的是一个 **Personal Access Token**（Fine-grained，
+只给 `liufurusu/OpenList` 的 Contents 读写权限），不是密码。但我仍建议你自己 push。

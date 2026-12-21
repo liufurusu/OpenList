@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>下载统计管理 · OpenList</title>
+<style>
+  :root { --bg:#0f1420; --card:#1a2233; --line:#2a3650; --txt:#e6edf7; --mut:#8a99b5;
+          --acc:#4f8cff; --ok:#3ecf8e; --warn:#ffb454; --danger:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+         background:var(--bg); color:var(--txt); padding:24px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--mut); font-size:13px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:18px; }
+  .card h2 { font-size:15px; margin:0 0 12px; }
+  .switches { display:flex; gap:28px; flex-wrap:wrap; }
+  .switch-row { display:flex; align-items:center; gap:10px; font-size:14px; }
+  .switch { position:relative; width:46px; height:26px; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider { position:absolute; inset:0; background:#3a445c; border-radius:20px; transition:.2s; cursor:pointer; }
+  .slider:before { content:""; position:absolute; height:20px; width:20px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
+  .switch input:checked + .slider { background:var(--acc); }
+  .switch input:checked + .slider:before { transform:translateX(20px); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--mut); font-weight:600; }
+  td.num { font-variant-numeric:tabular-nums; }
+  .bar { height:6px; border-radius:4px; background:#2b3650; overflow:hidden; min-width:90px; }
+  .bar > i { display:block; height:100%; background:var(--acc); }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:7px 12px; font-size:13px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--txt); }
+  button.danger { background:transparent; border:1px solid var(--danger); color:var(--danger); }
+  button:hover { filter:brightness(1.1); }
+  .actions { display:flex; gap:8px; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:999px; background:#243049; color:var(--mut); }
+  .pill.limited { background:rgba(255,180,84,.15); color:var(--warn); }
+  .pill.unlimited { background:rgba(62,207,142,.15); color:var(--ok); }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; }
+  .modal.show { display:flex; }
+  .modal .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px; width:340px; }
+  .modal label { display:block; font-size:13px; color:var(--mut); margin:12px 0 4px; }
+  .modal input { width:100%; padding:9px 11px; background:#0f1726; border:1px solid var(--line); border-radius:8px; color:var(--txt); font-size:14px; }
+  .modal .hint { font-size:12px; color:var(--mut); margin-top:4px; }
+  .modal .foot { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+  #toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#243049; border:1px solid var(--line);
+           padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:.25s; pointer-events:none; }
+  #toast.show { opacity:1; }
+  .err { color:var(--danger); font-size:13px; }
+  .set-grid { max-width:680px; display:flex; flex-direction:column; gap:4px; }
+  .set-grid .lbl { font-size:13px; font-weight:600; color:var(--txt); margin-top:12px; }
+  .set-grid .inp { width:100%; padding:9px 11px; background:#0f1726; border:1px solid var(--line); border-radius:8px; color:var(--txt); font-size:14px; box-sizing:border-box; }
+  .set-grid .btn-row { margin-top:16px; }
+</style>
+</head>
+<body>
+  <h1>下载统计管理</h1>
+  <div class="sub">按用户统计下载次数与累计文件大小，可设置套餐上限并强制拦截超额用户。数据来源：<code>/api/fs/get</code> 每次成功获取文件即 +1。</div>
+
+  <div class="card">
+    <h2>全局开关</h2>
+    <div class="switches">
+      <div class="switch-row">
+        <label class="switch"><input type="checkbox" id="sw_stats"><span class="slider"></span></label>
+        <span>启用下载统计（默认开启）</span>
+      </div>
+      <div class="switch-row">
+        <label class="switch"><input type="checkbox" id="sw_limit"><span class="slider"></span></label>
+        <span>强制套餐上限（超额拦截下载，默认关闭）</span>
+      </div>
+      <div class="switch-row">
+        <label class="switch"><input type="checkbox" id="sw_ip_limit"><span class="slider"></span></label>
+        <span>按 IP 独立下载上限（默认关闭；对「已设置上限」的 IP 逐次累计并拦截，未登记 IP 不受影响）</span>
+      </div>
+      <div class="switch-row">
+        <label class="switch"><input type="checkbox" id="sw_include_guest"><span class="slider"></span></label>
+        <span>访客下载计入统计（默认开启；开启 = 旧版本行为，匿名/未识别下载也参与限流与累计统计，记到游客账号名下）</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>自动重置周期 &amp; 超限提示</h2>
+    <div class="set-grid">
+      <label class="lbl">当天下载统计自动重置（小时）</label>
+      <input type="number" class="inp" id="set_today_hours" min="0" placeholder="24 = 每 24 小时自动清零一次（默认）">
+      <div class="hint">填 0 = 不按周期自动重置（沿用自然日切换 / 手动清零）。例如填 12 表示每 12 小时自动清空一次「当天」下载统计。对用户与已登记 IP 均生效。</div>
+
+      <label class="lbl">累计下载统计自动重置（天）</label>
+      <input type="number" class="inp" id="set_total_days" min="0" placeholder="0 = 不自动重置（默认，仅手动清零）">
+      <div class="hint">填 0 = 不自动重置。例如填 30 表示每 30 天自动清空一次「累计」下载统计。</div>
+
+      <label class="lbl">超限重定向视频/链接（可留空）</label>
+      <input type="text" class="inp" id="set_block_video" placeholder="https://… 一段说明 / 提示视频的 URL">
+      <div class="hint">未填入「超限不拦截格式」的文件（非豁免格式）在超限时，会 302 跳转 / 播放/代理到该链接（例如一段提示视频）。留空 = 非豁免格式超限时直接返回 429/403 报错。</div>
+
+      <label class="lbl">超限不拦截格式（可留空）</label>
+      <input type="text" class="inp" id="set_block_exts" placeholder="strm,cas,zip（逗号分隔）">
+      <div class="hint">命中这些扩展名的文件即使超上限也正常访问/下载，不拦截、不跳转（例如设置 &lt;code&gt;strm,cas,zip&lt;/code&gt;，则这三个格式超限时照常下载，不再跳提示视频/弹 429）。留空 = 无任何格式豁免，所有非排除路径超限时都返回上面的提示地址/视频（未配置则 429）。</div>
+
+      <div class="btn-row"><button onclick="savePeriod()">保存周期与超限设置</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>下载限流（统一设置）</h2>
+    <div class="switch-row" style="margin-bottom:12px">
+      <label class="switch"><input type="checkbox" id="sw_rate"><span class="slider"></span></label>
+      <span>启用下载限流（默认关闭；开启后按下方阈值在「过去 1 小时」「过去 24 小时」滚动窗口内拦截下载）</span>
+    </div>
+    <div class="set-grid">
+      <div style="display:flex;gap:14px;flex-wrap:wrap">
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">每小时次数上限（0=不限）</label>
+          <input type="number" class="inp" id="set_rate_hour_count" min="0" placeholder="如 20">
+        </div>
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">每天次数上限（0=不限）</label>
+          <input type="number" class="inp" id="set_rate_day_count" min="0" placeholder="如 100">
+        </div>
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">累计次数上限（0=不限）</label>
+          <input type="number" class="inp" id="set_rate_total_count" min="0" placeholder="如 500">
+        </div>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap">
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">每小时流量上限（GB，0=不限）</label>
+          <input type="number" class="inp" id="set_rate_hour_size" min="0" step="0.01" placeholder="如 2.5">
+        </div>
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">每天流量上限（GB，0=不限）</label>
+          <input type="number" class="inp" id="set_rate_day_size" min="0" step="0.01" placeholder="如 10">
+        </div>
+        <div style="flex:1;min-width:150px">
+          <label class="lbl">累计流量上限（GB，0=不限）</label>
+          <input type="number" class="inp" id="set_rate_total_size" min="0" step="0.01" placeholder="如 50">
+        </div>
+      </div>
+      <label class="lbl">排除路径白名单（每行一个，命中路径完全不限流、不计入上限与统计）</label>
+      <textarea class="inp" id="set_rate_exclude_paths" rows="3" style="resize:vertical" placeholder="/电影/免费专区&#10;/测试资源&#10;/单个文件.mp4"></textarea>
+      <div class="hint">每小时 / 每天按「过去 1 小时」「过去 24 小时」滚动窗口统计；累计基于 user 表累计次数 / 累计流量。流量单位 GB。超限的非豁免格式文件会跳转到上面配置的提示视频/链接，未配置则返回 429。</div>
+      <div class="btn-row"><button onclick="saveRate()">保存限流设置</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>用户下载统计</h2>
+    <div id="err" class="err"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th><th>用户名</th><th>角色</th>
+          <th>过去1小时</th><th>过去24小时</th><th>当天下载</th><th>累计下载</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>按 IP 独立下载上限</h2>
+    <div id="iperr" class="err"></div>
+    <div class="actions" style="margin-bottom:10px">
+      <button onclick="openIPModal()">＋ 新增 IP 上限</button>
+      <button class="ghost" onclick="resetAllIP()">IP 一键清零</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>IP</th><th>备注</th><th>当天下载</th><th>累计下载</th><th>操作</th></tr>
+      </thead>
+      <tbody id="iprows"></tbody>
+    </table>
+    <div class="actions" style="margin-top:12px">
+      <button class="ghost" id="ipPrev">上一页</button>
+      <span id="ipPageInfo" style="flex:1;color:var(--mut);font-size:13px"></span>
+      <button class="ghost" id="ipNext">下一页</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px;">设置下载套餐上限</h2>
+      <div id="modal_user" class="pill" style="margin-bottom:6px;"></div>
+      <label>当天下载次数上限（留空 = 不限）</label>
+      <input type="number" id="m_tc" min="0" placeholder="如 100">
+      <label>当天流量上限（字节，留空 = 不限）</label>
+      <input type="number" id="m_ts" min="0" placeholder="如 10737418240 (10GB)">
+      <label>累计下载次数上限（留空 = 不限）</label>
+      <input type="number" id="m_count" min="0" placeholder="如 100">
+      <label>累计流量上限（字节，留空 = 不限）</label>
+      <input type="number" id="m_size" min="0" placeholder="如 10737418240 (10GB)">
+      <div class="hint">1 GB = 1073741824 字节；当天与累计可分别设置。强制套餐上限开启后，/d、/p、/api/fs/get 直链超限会被拦截。</div>
+      <div class="foot">
+        <button class="ghost" onclick="closeModal()">取消</button>
+        <button onclick="saveLimit()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+<script>
+const API = "/api";
+let TOKEN = localStorage.getItem("token") || new URLSearchParams(location.hash.slice(1)).get("mp_token") || "";
+
+function authHeaders() {
+  return { "Content-Type": "application/json", "Authorization": "Bearer " + TOKEN };
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2200);
+}
+function fmtSize(b) {
+  if (b == null) return "—";
+  if (b < 1024) return b + " B";
+  const u = ["KB","MB","GB","TB"]; let i = -1; let n = b;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(2) + " " + u[i];
+}
+function roleName(r) { return r === 1 ? "管理员" : r === 2 ? "访客" : "用户"; }
+
+async function loadSwitches() {
+  const defaults = { "download_stats_enabled": true, "download_limit_enabled": false, "download_stats_include_guest": true, "download_ip_limit_enabled": false };
+  for (const [key, el] of [["download_stats_enabled","sw_stats"],["download_limit_enabled","sw_limit"],["download_stats_include_guest","sw_include_guest"],["download_ip_limit_enabled","sw_ip_limit"]]) {
+    try {
+      const r = await fetch(API + "/admin/setting/get?key=" + key, { headers: authHeaders() });
+      const j = await r.json();
+      const checked = j.code === 200 && j.data ? j.data.value === "true" : !!defaults[key];
+      document.getElementById(el).checked = checked;
+    } catch (e) {}
+  }
+}
+async function toggleSwitch(key, val) {
+  const map = {
+    "download_stats_enabled": "set_download_stats",
+    "download_limit_enabled": "set_download_limit_switch",
+    "download_stats_include_guest": "set_download_include_guest",
+    "download_ip_limit_enabled": "set_download_ip_limit_switch"
+  };
+  const r = await fetch(API + "/admin/setting/" + map[key], {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ enabled: val })
+  });
+  const j = await r.json();
+  if (j.code !== 200) toast("开关保存失败：" + (j.message || ""));
+  else toast("已保存");
+}
+document.getElementById("sw_stats").addEventListener("change", e => toggleSwitch("download_stats_enabled", e.target.checked));
+document.getElementById("sw_limit").addEventListener("change", e => toggleSwitch("download_limit_enabled", e.target.checked));
+document.getElementById("sw_include_guest").addEventListener("change", e => toggleSwitch("download_stats_include_guest", e.target.checked));
+document.getElementById("sw_ip_limit").addEventListener("change", e => toggleSwitch("download_ip_limit_enabled", e.target.checked));
+
+async function loadUsers(page = 1) {
+  const errEl = document.getElementById("err");
+  errEl.textContent = "";
+  const r = await fetch(API + "/admin/user/list?page=" + page + "&per_page=200", { headers: authHeaders() });
+  const j = await r.json();
+  if (j.code !== 200) {
+    errEl.textContent = "加载失败：" + (j.message || "未登录或无权限") + "（请先登录管理端）";
+    return;
+  }
+  const rows = document.getElementById("rows");
+  rows.innerHTML = "";
+  (j.data.content || []).forEach(u => {
+    const com = (v, p) => v != null ? ' <span class="pill limited">/ ' + p + '</span>' : '';
+    const dailyC = u.download_today_limit_count != null ? u.download_today_limit_count : null;
+    const dailyS = u.download_today_limit_size != null ? u.download_today_limit_size : null;
+    const totalC = u.download_limit_count != null ? u.download_limit_count : null;
+    const totalS = u.download_limit_size != null ? u.download_limit_size : null;
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      '<td class="num">' + u.id + '</td>' +
+      '<td>' + escapeHtml(u.username) + '</td>' +
+      '<td>' + roleName(u.role) + '</td>' +
+      '<td class="num">次数 ' + (u.hour_download_count || 0) + '<br>流量 ' + fmtSize(u.hour_download_size) + '</td>' +
+      '<td class="num">次数 ' + (u.day_download_count || 0) + '<br>流量 ' + fmtSize(u.day_download_size) + '</td>' +
+      '<td class="num">次数 ' + (u.download_today_count || 0) + com(dailyC, dailyC) + '<br>流量 ' + fmtSize(u.download_today_size) + com(dailyS, fmtSize(dailyS)) + '</td>' +
+      '<td class="num">次数 ' + (u.download_count || 0) + com(totalC, totalC) + '<br>流量 ' + fmtSize(u.download_size) + com(totalS, fmtSize(totalS)) + '</td>' +
+      '<td><div class="actions">' +
+        '<button class="ghost" onclick="openModal(' + u.id + ',\'' + escapeHtml(u.username) + '\')">设上限</button>' +
+        '<button class="danger" onclick="resetStat(' + u.id + ')">清零</button>' +
+      '</div></td>';
+    rows.appendChild(tr);
+  });
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+let curId = null;
+function openModal(id, name) {
+  curId = id;
+  document.getElementById("modal_user").textContent = "用户：" + name + " (ID " + id + ")";
+  document.getElementById("m_tc").value = "";
+  document.getElementById("m_ts").value = "";
+  document.getElementById("m_count").value = "";
+  document.getElementById("m_size").value = "";
+  document.getElementById("modal").classList.add("show");
+}
+function closeModal() { document.getElementById("modal").classList.remove("show"); }
+
+async function saveLimit() {
+  const num = (v) => v.trim() === "" ? -1 : Number(v.trim());
+  const tcv = document.getElementById("m_tc").value;
+  const tsv = document.getElementById("m_ts").value;
+  const cRaw = document.getElementById("m_count").value;
+  const sRaw = document.getElementById("m_size").value;
+  const body = { id: curId,
+    today_count: num(tcv), today_size: num(tsv),
+    count: num(cRaw), size: num(sRaw) };
+  const r = await fetch(API + "/admin/user/download_limit", { method: "POST", headers: authHeaders(), body: JSON.stringify(body) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("设置失败：" + (j.message || "")); return; }
+  closeModal(); toast("已更新上限"); loadUsers();
+}
+async function resetStat(id) {
+  if (!confirm("确认清零该用户的下载次数与累计大小？")) return;
+  const r = await fetch(API + "/admin/user/download_reset", { method: "POST", headers: authHeaders(), body: JSON.stringify({ id }) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("清零失败：" + (j.message || "")); return; }
+  toast("已清零"); loadUsers();
+}
+
+// ----- 按 IP 独立下载上限 -----
+let ipPage = 1;
+async function loadIPs(page) {
+  if (page) ipPage = page;
+  const errEl = document.getElementById("iperr");
+  errEl.textContent = "";
+  const r = await fetch(API + "/admin/user/download_ip_list?page=" + ipPage + "&per_page=20", { headers: authHeaders() });
+  const j = await r.json();
+  if (j.code !== 200) {
+    errEl.textContent = "IP 上限列表加载失败：" + (j.message || "");
+    return;
+  }
+  const list = (j.data && j.data.content) || [];
+  const total = (j.data && j.data.total) || 0;
+  const rows = document.getElementById("iprows");
+  rows.innerHTML = list.length ? list.map(ipRow).join("") : '<tr><td colspan="5" class="err">暂无监管的 IP</td></tr>';
+  const pages = Math.max(1, Math.ceil(total / 20));
+  document.getElementById("ipPageInfo").textContent = "第 " + ipPage + " / " + pages + " 页 · 共 " + total + " 条";
+  document.getElementById("ipPrev").disabled = ipPage <= 1;
+  document.getElementById("ipNext").disabled = ipPage >= pages;
+}
+function ipRow(r) {
+  const com = (v, p) => v != null ? ' <span class="pill limited">/ ' + p + '</span>' : '';
+  const dailyC = r.download_today_limit_count != null ? r.download_today_limit_count : null;
+  const dailyS = r.download_today_limit_size != null ? r.download_today_limit_size : null;
+  const totalC = r.download_limit_count != null ? r.download_limit_count : null;
+  const totalS = r.download_limit_size != null ? r.download_limit_size : null;
+  const act = escapeHtml;
+  return '<tr>' +
+    '<td class="num">' + act(r.ip) + '</td>' +
+    '<td>' + act(r.comment || "") + '</td>' +
+    '<td class="num">次数 ' + (r.download_today_count || 0) + com(dailyC, dailyC) + '<br>流量 ' + fmtSize(r.download_today_size) + com(dailyS, fmtSize(dailyS)) + '</td>' +
+    '<td class="num">次数 ' + (r.download_count || 0) + com(totalC, totalC) + '<br>流量 ' + fmtSize(r.download_size) + com(totalS, fmtSize(totalS)) + '</td>' +
+    '<td><div class="actions">' +
+      '<button class="ghost" onclick="openIPModal(\'' + act(r.ip) + '\')">设上限</button>' +
+      '<button class="ghost" onclick="resetIP(\'' + act(r.ip) + '\')">清零</button>' +
+      '<button class="danger" onclick="delIP(\'' + act(r.ip) + '\')">删除</button>' +
+    '</div></td></tr>';
+}
+let curIP = null;
+function openIPModal(existingIp) {
+  curIP = existingIp || "";
+  const box = document.createElement("div");
+  box.className = "modal show";
+  box.id = "ipmodal";
+  box.innerHTML = '<div class="box">' +
+    '<h2 style="margin:0 0 6px;font-size:16px;">' + (curIP ? "设置 IP 上限 — " + escapeHtml(curIP) : "新增 IP 上限") + '</h2>' +
+    (curIP ? '' : '<label>客户端 IP</label><input type="text" id="im_ip" placeholder="如 192.168.1.100">') +
+    '<label>备注（可选）</label><input type="text" id="im_comment" placeholder="如 宿舍 / 机房">' +
+    '<label>当天下载次数上限（留空 = 不限）</label><input type="number" id="im_tc" min="0" placeholder="如 100">' +
+    '<label>当天流量上限（字节，留空 = 不限）</label><input type="number" id="im_ts" min="0" placeholder="如 10737418240 (10GB)">' +
+    '<label>累计下载次数上限（留空 = 不限）</label><input type="number" id="im_count" min="0" placeholder="如 100">' +
+    '<label>累计流量上限（字节，留空 = 不限）</label><input type="number" id="im_size" min="0" placeholder="如 10737418240 (10GB)">' +
+    '<div class="hint">当天与累计至少填一项；开启「按 IP 独立下载上限」开关后生效。1 GB = 1073741824 字节。</div>' +
+    '<div class="foot"><button class="ghost" onclick="closeIPModal()">取消</button><button onclick="saveIPLimit()">保存</button></div>' +
+  '</div>';
+  document.body.appendChild(box);
+}
+function closeIPModal() { const m = document.getElementById("ipmodal"); if (m) m.remove(); }
+async function saveIPLimit() {
+  const ipv = curIP || (document.getElementById("im_ip").value || "").trim();
+  const num = (v) => v.trim() === "" ? -1 : Number(v.trim());
+  const tcv = document.getElementById("im_tc").value;
+  const tsv = document.getElementById("im_ts").value;
+  const cv = document.getElementById("im_count").value;
+  const sv = document.getElementById("im_size").value;
+  const cm = (document.getElementById("im_comment").value || "").trim();
+  if (!ipv) { toast("请填写客户端 IP"); return; }
+  if (tcv.trim() === "" && tsv.trim() === "" && cv.trim() === "" && sv.trim() === "") { toast("当天 / 累计的次数或流量至少填写一项"); return; }
+  const body = { ip: ipv, comment: cm,
+    today_count: num(tcv), today_size: num(tsv),
+    count: num(cv), size: num(sv) };
+  if (isNaN(body.today_count)) body.today_count = -1;
+  if (isNaN(body.today_size)) body.today_size = -1;
+  if (isNaN(body.count)) body.count = -1;
+  if (isNaN(body.size)) body.size = -1;
+  const r = await fetch(API + "/admin/user/download_ip_set", { method: "POST", headers: authHeaders(), body: JSON.stringify(body) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("设置失败：" + (j.message || "")); return; }
+  closeIPModal(); toast("已保存");
+  if (!curIP) ipPage = 1;
+  loadIPs();
+}
+async function resetIP(ip) {
+  if (!confirm("确认清零 IP「" + ip + "」的下载统计？（保留上限）")) return;
+  const r = await fetch(API + "/admin/user/download_ip_reset", { method: "POST", headers: authHeaders(), body: JSON.stringify({ ip }) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("清零失败：" + (j.message || "")); return; }
+  toast("已清零"); loadIPs();
+}
+async function delIP(ip) {
+  if (!confirm("确认删除 IP「" + ip + "」的上限？删除后该 IP 下载将不受本功能限制。")) return;
+  const r = await fetch(API + "/admin/user/download_ip_delete", { method: "POST", headers: authHeaders(), body: JSON.stringify({ ip }) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("删除失败：" + (j.message || "")); return; }
+  toast("已删除"); loadIPs();
+}
+async function resetAllIP() {
+  if (!confirm("确认把所有已登记 IP 的下载统计一次性清零？（保留上限与备注）")) return;
+  const r = await fetch(API + "/admin/user/download_ip_bulk_reset", { method: "POST", headers: authHeaders(), body: JSON.stringify({}) });
+  const j = await r.json();
+  if (j.code !== 200) { toast("清零失败：" + (j.message || "")); return; }
+  toast("已清零全部 IP"); loadIPs();
+}
+async function loadPeriod() {
+  const keys = ["download_today_reset_hours","download_total_reset_days","download_limit_block_video","download_limit_block_exts"];
+  try {
+    const r = await fetch(API + "/admin/setting/get?keys=" + keys.join(","), { headers: authHeaders() });
+    const j = await r.json();
+    const map = {};
+    (j.data || []).forEach(it => map[it.key] = it.value);
+    document.getElementById("set_today_hours").value = map.download_today_reset_hours != null ? map.download_today_reset_hours : 24;
+    document.getElementById("set_total_days").value = map.download_total_reset_days != null ? map.download_total_reset_days : 0;
+    document.getElementById("set_block_video").value = map.download_limit_block_video || "";
+    document.getElementById("set_block_exts").value = map.download_limit_block_exts || "";
+  } catch (e) {}
+}
+
+// ----- 下载限流（统一设置）：每小时/每天/累计 次数与流量阈值 -----
+const GB = 1073741824;
+async function loadRate() {
+  const keys = ["download_rate_limit_enabled","download_rate_hour_count","download_rate_day_count","download_rate_total_count",
+    "download_rate_hour_size","download_rate_day_size","download_rate_total_size","download_exclude_paths"];
+  try {
+    const r = await fetch(API + "/admin/setting/get?keys=" + keys.join(","), { headers: authHeaders() });
+    const j = await r.json();
+    const map = {};
+    (j.data || []).forEach(it => map[it.key] = it.value);
+    document.getElementById("sw_rate").checked = map.download_rate_limit_enabled === "true";
+    document.getElementById("set_rate_hour_count").value = map.download_rate_hour_count != null ? map.download_rate_hour_count : 0;
+    document.getElementById("set_rate_day_count").value = map.download_rate_day_count != null ? map.download_rate_day_count : 0;
+    document.getElementById("set_rate_total_count").value = map.download_rate_total_count != null ? map.download_rate_total_count : 0;
+    document.getElementById("set_rate_hour_size").value = ((+map.download_rate_hour_size || 0) / GB).toFixed(2);
+    document.getElementById("set_rate_day_size").value = ((+map.download_rate_day_size || 0) / GB).toFixed(2);
+    document.getElementById("set_rate_total_size").value = ((+map.download_rate_total_size || 0) / GB).toFixed(2);
+    document.getElementById("set_rate_exclude_paths").value = map.download_exclude_paths || "";
+  } catch (e) {}
+}
+async function saveRate() {
+  const num = (v) => { const n = parseInt(v, 10); return (isNaN(n) || n < 0) ? 0 : n; };
+  const gb = (v) => { const n = parseFloat(v); return Math.round((isNaN(n) || n < 0 ? 0 : n) * GB); };
+  const body = {
+    enabled: document.getElementById("sw_rate").checked,
+    hourCount: num(document.getElementById("set_rate_hour_count").value),
+    dayCount: num(document.getElementById("set_rate_day_count").value),
+    totalCount: num(document.getElementById("set_rate_total_count").value),
+    hourSize: gb(document.getElementById("set_rate_hour_size").value),
+    daySize: gb(document.getElementById("set_rate_day_size").value),
+    totalSize: gb(document.getElementById("set_rate_total_size").value),
+    excludePaths: document.getElementById("set_rate_exclude_paths").value
+  };
+  const r = await fetch(API + "/admin/setting/set_download_rate", { method: "POST", headers: authHeaders(), body: JSON.stringify(body) });
+  const j = await r.json();
+  if (j.code !== 200) toast("保存失败：" + (j.message || ""));
+  else toast("已保存限流设置");
+}
+async function savePeriod() {
+  const toNum = (v) => String(Math.max(0, parseInt(v, 10) || 0));
+  const items = [
+    { key: "download_today_reset_hours", value: toNum(document.getElementById("set_today_hours").value) },
+    { key: "download_total_reset_days", value: toNum(document.getElementById("set_total_days").value) },
+    { key: "download_limit_block_video", value: (document.getElementById("set_block_video").value || "").trim() },
+    { key: "download_limit_block_exts", value: (document.getElementById("set_block_exts").value || "").trim() }
+  ];
+  const r = await fetch(API + "/admin/setting/save", { method: "POST", headers: authHeaders(), body: JSON.stringify(items) });
+  const j = await r.json();
+  if (j.code !== 200) toast("保存失败：" + (j.message || ""));
+  else toast("已保存周期与超限设置");
+}
+document.getElementById("ipPrev").addEventListener("click", function(){ if (ipPage > 1) { ipPage--; loadIPs(); } });
+document.getElementById("ipNext").addEventListener("click", function(){ loadIPs(ipPage + 1); });
+
+loadSwitches();
+loadPeriod();
+loadRate();
+loadUsers();
+loadIPs();
+</script>
+</body>
+</html>
