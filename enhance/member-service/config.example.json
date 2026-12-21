@@ -1,0 +1,12 @@
+{
+  "listen": ":5260",
+  "openlist_url": "http://openlist:5244",
+  "admin_token": "在 OpenList 管理后台 设置 -> 令牌 里复制",
+  "data_dir": "/app/data",
+  "default_group": "default",
+  "default_valid_days": 30,
+  "default_base_path": "/",
+  "registration_enabled": false,
+  "invite_enabled": true,
+  "user_can_delete_session": false
+}
