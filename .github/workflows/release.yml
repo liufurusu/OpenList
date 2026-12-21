@@ -1,5 +1,10 @@
-name: Release builds
+name: Enhanced Release builds
 
+# Same trigger and matrix as the official OpenList release workflow.
+# Differences:
+#   1. injects enhance/web/dist/static into the frontend dist before building
+#   2. builds member-service binaries for multiple platforms
+#   3. uploads both to the GitHub release
 on:
   release:
     types: [ published ]
@@ -8,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  # Set release to prerelease first
+  # Set release to prerelease first (same as official)
   prerelease:
     name: Set Prerelease
     runs-on: ubuntu-latest
@@ -20,9 +25,51 @@ jobs:
           id: ${{ github.event.release.id }}
           prerelease: true
 
-  # Main release job for all platforms
-  release:
+  # Enhanced member-service binaries (Go stdlib only, cross-compiles cleanly)
+  member:
+    name: Build member-service
+    runs-on: ubuntu-latest
     needs: prerelease
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.23"
+
+      - name: Vet & test
+        run: |
+          cd enhance/member-service
+          go vet ./...
+          go build ./...
+
+      - name: Cross-compile
+        run: |
+          set -e
+          cd enhance/member-service
+          mkdir -p ../artifacts
+          for spec in linux/amd64 linux/arm64 linux/arm windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 freebsd/amd64; do
+            os="${spec%/*}"; arch="${spec#*/}"
+            out="../artifacts/member-service-${os}-${arch}"
+            [ "$os" = "windows" ] && out="${out}.exe"
+            echo "building $out"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$out" .
+          done
+          ls -lh ../artifacts/
+
+      - name: Upload to release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for file in enhance/artifacts/*; do
+            gh release upload "${{ github.event.release.tag_name }}" "$file" --clobber
+          done
+
+  # Main OpenList build for all platforms (official matrix)
+  release:
+    needs: [ prerelease, member ]
     strategy:
       matrix:
         target-platform: [ '', 'android', 'freebsd', 'linux_musl', 'linux_musl_arm' ]
@@ -60,6 +107,9 @@ jobs:
           docker pull crazymax/xgo:latest
           go install github.com/crazy-max/xgo@latest
           sudo apt install upx
+
+      - name: Inject enhance pages into frontend dist
+        run: python3 enhance/patches/inject_dist.py build.sh
 
       - name: Build
         run: |

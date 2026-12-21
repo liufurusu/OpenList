@@ -126,19 +126,50 @@ cd ../deploy
 docker compose pull openlist && docker compose up -d openlist
 ```
 
-GitHub 上的 Actions 会在官方发新版后自动跑一遍"打补丁 + 编译"，失败就说明
-需要你手工 rebase 补丁，不会悄悄把坏版本放出去。
+## 自动构建 Release（和官方一样）
+
+`.github/workflows/release.yml` 已改成**增强版**，触发方式和官方一致：
+**在 GitHub 上点 Release → 发布（published）就自动构建**。官方原版备份在
+`.github/workflows/release.yml.upstream`。
+
+它会做三件事：
+
+1. **构建 OpenList 全平台包**（完全复用官方 `build.sh release` 的 5 个 matrix：
+   默认 / android / freebsd / linux_musl / linux_musl_arm），产出和官方一样的
+   56 个 assets（linux/darwin/windows/arm/loong 等）。
+2. **注入会员中心页面**：构建前跑 `enhance/patches/inject_dist.py` 给 `build.sh`
+   打补丁，在官方前端 dist 解压后把 `enhance/web/dist/static/` 的会员中心、
+   注册页、会话管理等 HTML 拷进 `public/dist/static/`，一起编进二进制。
+   所以下载的增强版开箱就带会员中心页面。
+3. **构建会员服务二进制**：`enhance/member-service` 交叉编译出 9 个平台
+   （linux amd64/arm64/arm、windows amd64/arm64、darwin amd64/arm64、freebsd amd64），
+   作为 `member-service-<os>-<arch>` assets 上传到同一个 Release。
+
+### 怎么发版
+
+```bash
+# 1. 本地打 tag 并推送
+cd /d/文档/代码/openlist/OpenList-main
+git tag v4.2.10-enh.1
+git push origin v4.2.10-enh.1
+
+# 2. 到 GitHub 仓库 → Releases → Draft a new release
+#    选这个 tag，填 release notes，点 Publish release
+# 3. Actions 自动跑，完成后 Release 里出现全部二进制（含 member-service-*）
+```
+
+> 注意：tag 名建议带 `-enh.N` 后缀（如 `v4.2.10-enh.1`），和官方版本区分开。
+> `build.sh` 用 `git describe` 取版本号，带后缀不影响构建。
+
+另一个工作流 `enhance/.github/workflows/sync-upstream.yml` 会在官方发新版后
+验证补丁是否还能打、能否编译；失败就说明要手工 rebase 补丁，不会悄悄放坏版本。
 
 ## 关于 GitHub 账号
 
-不需要把账号密码给我。推送由你在自己终端执行：
+git 代理已配好（`http://127.0.0.1:7897`），凭证已由 Git Credential Manager 缓存，
+clone / push 都已实测通过。以后换代理端口改这两条即可：
 
 ```bash
-cd /d/文档/代码/openlist/OpenList-main
-git add enhance
-git commit -m "feat: add three-layer enhancement (member service + patches)"
-git push origin main
+git config --global http.proxy http://127.0.0.1:新端口
+git config --global https.proxy http://127.0.0.1:新端口
 ```
-
-如果以后希望我直接推送，需要的是一个 **Personal Access Token**（Fine-grained，
-只给 `liufurusu/OpenList` 的 Contents 读写权限），不是密码。但我仍建议你自己 push。
