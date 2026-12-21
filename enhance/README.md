@@ -173,3 +173,21 @@ clone / push 都已实测通过。以后换代理端口改这两条即可：
 git config --global http.proxy http://127.0.0.1:新端口
 git config --global https.proxy http://127.0.0.1:新端口
 ```
+
+## Windows 开箱即用（不需要 Docker）
+
+Release 里只提供会员服务二进制；要完整运行还需要 OpenList 主程序。
+按下面步骤 5 分钟搞定：
+
+1. 下载官方主程序：https://github.com/OpenListTeam/OpenList/releases/latest
+   里的 `openlist-windows-amd64.zip`，解压出 `openlist.exe`
+2. 到本仓库 Release 下载 `member-service-windows-amd64.exe`
+3. 把两个 exe 和 `enhance/deploy/一键启动.bat` 放进同一个文件夹
+4. 双击 `一键启动.bat`，看到 Started 后打开：
+   - OpenList 主程序 http://127.0.0.1:5244
+   - 会员中心 http://127.0.0.1:5260
+
+> 一键启动脚本是纯英文的（避免 Windows 命令行中文乱码）。日志写在 `data\`
+> 目录。首次使用在文件夹里运行 `openlist.exe admin` 查看管理员密码，
+> 到 http://127.0.0.1:5244 管理后台 → 设置 → 令牌 复制 token，
+> 建 `config.json` 填 `{"admin_token":"你的token"}` 后重启即可管理会员。
