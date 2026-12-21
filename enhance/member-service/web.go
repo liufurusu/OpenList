@@ -40,10 +40,10 @@ func serveEmbeddedFile(w http.ResponseWriter, r *http.Request, name string) {
 // the binary alone (without OpenList) still shows the member center instead of
 // proxying "/" to a dead OpenList backend.
 func (s *Server) registerWebRoutes(mux *http.ServeMux) {
-	// Root: member center login page
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		serveEmbeddedFile(w, r, "member_panel.html")
-	})
+	// Root: member center login page.
+	// NOTE: do not use "GET /" here — it conflicts with the "/" catch-all in
+	// api.go and Go's ServeMux would route "/" to the proxy instead.
+
 	// Standalone pages
 	for _, page := range []string{
 		"member_panel.html", "register.html", "session_manager.html",

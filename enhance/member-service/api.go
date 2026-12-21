@@ -262,7 +262,15 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// everything else is forwarded to the official OpenList, so a single
 	// reverse-proxy prefix (/api/me/, /api/admin/, /api/public/) is enough.
-	mux.HandleFunc("/", s.proxyToOpenList)
+	// Exception: "/" itself serves the embedded member center so the binary
+	// works standalone (and ServeMux treats "/" as the catch-all).
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			serveEmbeddedFile(w, r, "member_panel.html")
+			return
+		}
+		s.proxyToOpenList(w, r)
+	})
 }
 
 func (s *Server) proxyToOpenList(w http.ResponseWriter, r *http.Request) {
