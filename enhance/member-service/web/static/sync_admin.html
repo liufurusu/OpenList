@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>目录同步管理 - OpenList</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d212b; --line:#262b36;
+    --txt:#e6e9ef; --muted:#8b93a7; --pri:#3b82f6; --pri2:#2563eb;
+    --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--txt);font-size:14px}
+  a{color:var(--pri);text-decoration:none}
+  .wrap{max-width:1080px;margin:0 auto;padding:20px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+  header h1{font-size:20px;margin:0;font-weight:600}
+  .btn{background:var(--pri);color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px;transition:.15s}
+  .btn:hover{background:var(--pri2)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  .btn.ghost:hover{border-color:var(--pri);color:var(--pri)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .btn.danger{background:transparent;border:1px solid var(--err);color:var(--err)}
+  .btn.danger:hover{background:var(--err);color:#fff}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  tr:hover td{background:var(--panel2)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;border:1px solid var(--line)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)}
+  .tag.warn{color:var(--warn);border-color:var(--warn)}
+  .tag.err{color:var(--err);border-color:var(--err)}
+  .tag.muted{color:var(--muted)}
+  .path{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--muted)}
+  .acts{display:flex;gap:6px;flex-wrap:wrap}
+  /* login */
+  .login{max-width:360px;margin:12vh auto}
+  .login .card{padding:28px}
+  .login h2{margin:0 0 18px;font-size:18px}
+  label{display:block;margin:12px 0 6px;color:var(--muted);font-size:13px}
+  input,textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit}
+  textarea{resize:vertical;min-height:80px;font-family:ui-monospace,monospace}
+  input:focus,textarea:focus,select:focus{outline:none;border-color:var(--pri)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  /* modal */
+  .mask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:50;overflow:auto}
+  .mask.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:640px;padding:22px}
+  .modal h3{margin:0 0 16px;font-size:17px}
+  .modal .close{float:right;cursor:pointer;color:var(--muted);font-size:20px;line-height:1}
+  .chk{display:flex;align-items:center;gap:8px}
+  .chk input{width:auto}
+  .hint{color:var(--muted);font-size:12px;margin-top:4px}
+  /* drawer */
+  .drawer{position:fixed;top:0;right:0;height:100%;width:420px;max-width:92vw;background:var(--panel);
+    border-left:1px solid var(--line);transform:translateX(100%);transition:.2s;z-index:60;display:flex;flex-direction:column}
+  .drawer.show{transform:translateX(0)}
+  .drawer header{padding:16px;border-bottom:1px solid var(--line);margin:0}
+  .drawer .body{flex:1;overflow:auto;padding:14px;font-family:ui-monospace,monospace;font-size:12.5px;white-space:pre-wrap;color:var(--muted)}
+  .muted{color:var(--muted)}
+  .err-banner{background:rgba(239,68,68,.12);border:1px solid var(--err);color:#fca5a5;padding:10px 12px;border-radius:8px;margin-bottom:14px;display:none}
+  .empty{text-align:center;color:var(--muted);padding:40px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+const API = '/api/admin/sync';
+const AUTH = '/api/auth';
+let TOKEN = localStorage.getItem('ol_token') || '';
+
+function authHeader(){ return { 'Authorization': TOKEN, 'Content-Type': 'application/json' }; }
+
+async function api(path, opts={}){
+  opts.headers = Object.assign(authHeader(), opts.headers||{});
+  const r = await fetch(path, opts);
+  let body = null;
+  try { body = await r.json(); } catch(e){}
+  return { status:r.status, body };
+}
+// OpenList 统一响应：{code, message, data}
+async function call(method, path, data){
+  const opts = { method, headers: authHeader() };
+  if(data !== undefined){ opts.headers['Content-Type']='application/json'; opts.body = JSON.stringify(data); }
+  const r = await fetch(path, opts);
+  let j = null; try{ j = await r.json(); }catch(e){}
+  if(!j || j.code !== 200){
+    const msg = (j && j.message) ? j.message : ('HTTP '+r.status);
+    throw new Error(msg);
+  }
+  return j.data;
+}
+
+const METHOD_LABELS = {
+  add_only:'仅新增', full:'全同步', move:'移动',
+  incremental:'增量(时间+大小)', snapshot:'快照(diff)'
+};
+const SCHED_LABELS = { manual:'仅手动', interval:'间隔(分钟)', cron:'Cron 表达式' };
+
+function el(html){ const d=document.createElement('div'); d.innerHTML=html.trim(); return d.firstChild; }
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtTime(t){ if(!t) return '—'; try{ return new Date(t).toLocaleString(); }catch(e){ return t; } }
+function statusTag(s){
+  if(s==='running') return '<span class="tag warn">运行中</span>';
+  if(s==='error') return '<span class="tag err">错误</span>';
+  return '<span class="tag muted">空闲</span>';
+}
+
+/* ---------------- Login ---------------- */
+function renderLogin(errMsg){
+  const app = document.getElementById('app');
+  app.innerHTML = `
+  <div class="login">
+    <div class="card">
+      <h2>目录同步管理 · 登录</h2>
+      <div class="err-banner" id="lerr" ${errMsg?'style="display:block"':''}>${esc(errMsg||'')}</div>
+      <label>用户名</label>
+      <input id="u" autocomplete="username" placeholder="admin" />
+      <label>密码</label>
+      <input id="p" type="password" autocomplete="current-password" placeholder="密码" />
+      <div style="margin-top:18px" class="row">
+        <button class="btn" id="loginBtn" style="flex:1">登录</button>
+      </div>
+      <div class="hint" style="margin-top:14px">登录后会以管理员身份调用同步接口。</div>
+    </div>
+  </div>`;
+  const doLogin = async ()=>{
+    const username = document.getElementById('u').value;
+    const password = document.getElementById('p').value;
+    try{
+      const r = await api(AUTH+'/login', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({username, password}) });
+      if(r.body && r.body.code===200 && r.body.data && r.body.data.token){
+        TOKEN = r.body.data.token; localStorage.setItem('ol_token', TOKEN);
+        renderMain();
+      } else {
+        const m = (r.body&&r.body.message)||'登录失败';
+        document.getElementById('lerr').style.display='block';
+        document.getElementById('lerr').textContent = m;
+      }
+    }catch(e){
+      document.getElementById('lerr').style.display='block';
+      document.getElementById('lerr').textContent = '网络错误: '+e.message;
+    }
+  };
+  document.getElementById('loginBtn').onclick = doLogin;
+  document.getElementById('p').addEventListener('keydown', e=>{ if(e.key==='Enter') doLogin(); });
+}
+
+/* ---------------- Main ---------------- */
+async function renderMain(){
+  const app = document.getElementById('app');
+  app.innerHTML = `
+  <div class="wrap">
+    <header>
+      <h1>目录同步管理</h1>
+      <div class="row">
+        <button class="btn" id="newBtn">+ 新建作业</button>
+        <button class="btn ghost" id="refreshBtn">刷新</button>
+        <button class="btn ghost" id="logoutBtn">退出</button>
+      </div>
+    </header>
+    <div class="err-banner" id="err"></div>
+    <div class="card" id="listCard"><div class="empty">加载中…</div></div>
+  </div>`;
+  document.getElementById('newBtn').onclick = ()=> openEditor(null);
+  document.getElementById('refreshBtn').onclick = loadList;
+  document.getElementById('logoutBtn').onclick = ()=>{ TOKEN=''; localStorage.removeItem('ol_token'); renderLogin(); };
+  await loadList();
+}
+
+async function loadList(){
+  const card = document.getElementById('listCard');
+  const err = document.getElementById('err');
+  err.style.display='none';
+  try{
+    const jobs = await call('GET', API+'/list');
+    if(!jobs || !jobs.length){ card.innerHTML = '<div class="empty">暂无同步作业，点击右上角"新建作业"。</div>'; return; }
+    let rows = jobs.map(j=>{
+      const sched = j.schedule_type==='interval' ? ('每 '+j.interval_min+' 分钟')
+        : j.schedule_type==='cron' ? ('Cron: '+esc(j.cron_expr))
+        : '仅手动';
+      const enabled = j.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag muted">停用</span>';
+      return `<tr>
+        <td><b>${esc(j.name||('#'+j.id))}</b><br><span class="muted">#${j.id}</span></td>
+        <td><div class="path">${esc(j.src_path)}</div><span class="muted">↓</span><div class="path">${esc(j.dst_path)}</div></td>
+        <td>${METHOD_LABELS[j.method]||esc(j.method)}</td>
+        <td>${SCHED_LABELS[j.schedule_type]||esc(j.schedule_type)}<br><span class="muted">${esc(sched)}</span>${j.enabled?'':'<br>'+enabled}</td>
+        <td>${enabled}<br>${statusTag(j.status)}</td>
+        <td class="muted">${fmtTime(j.last_run)}</td>
+        <td><div class="acts">
+          <button class="btn sm" data-run="${j.id}">运行</button>
+          <button class="btn sm ghost" data-edit="${j.id}">编辑</button>
+          ${j.enabled
+            ? `<button class="btn sm ghost" data-disable="${j.id}">停用</button>`
+            : `<button class="btn sm ghost" data-enable="${j.id}">启用</button>`}
+          <button class="btn sm danger" data-del="${j.id}">删除</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+    card.innerHTML = `<table>
+      <thead><tr><th>名称</th><th>源 → 目标</th><th>方法</th><th>调度</th><th>状态</th><th>上次运行</th><th>操作</th></tr></thead>
+      <tbody>${rows}</tbody></table>`;
+    card.querySelectorAll('[data-run]').forEach(b=> b.onclick=()=>runJob(b.getAttribute('data-run')));
+    card.querySelectorAll('[data-edit]').forEach(b=> b.onclick=()=>openEditor(b.getAttribute('data-edit')));
+    card.querySelectorAll('[data-del]').forEach(b=> b.onclick=()=>delJob(b.getAttribute('data-del')));
+    card.querySelectorAll('[data-enable]').forEach(b=> b.onclick=()=>toggle(b.getAttribute('data-enable'),true));
+    card.querySelectorAll('[data-disable]').forEach(b=> b.onclick=()=>toggle(b.getAttribute('data-disable'),false));
+  }catch(e){
+    if(/401|403/.test(e.message)){ TOKEN=''; localStorage.removeItem('ol_token'); renderLogin('登录已失效，请重新登录'); return; }
+    err.style.display='block'; err.textContent = '加载失败: '+e.message;
+  }
+}
+
+async function toggle(id, enable){
+  try{
+    await call('POST', API+'/'+(enable?'enable':'disable')+'?id='+id);
+    await loadList();
+  }catch(e){ alert((enable?'启用':'停用')+'失败: '+e.message); }
+}
+
+async function delJob(id){
+  if(!confirm('确认删除作业 #'+id+' ？此操作不可恢复。')) return;
+  try{
+    await call('POST', API+'/delete?id='+id);
+    await loadList();
+  }catch(e){ alert('删除失败: '+e.message); }
+}
+
+async function runJob(id){
+  openProgress(id);
+  try{
+    await call('POST', API+'/run?id='+id);
+  }catch(e){
+    updateProgressText('运行失败: '+e.message);
+    return;
+  }
+  pollProgress(id);
+}
+
+let pollTimer = null;
+function openProgress(id){
+  let d = document.getElementById('drawer');
+  if(!d){
+    d = el(`<div class="drawer" id="drawer">
+      <header><span>运行日志 #${id}</span><span class="close" onclick="document.getElementById('drawer').classList.remove('show')">×</span></header>
+      <div class="body" id="plog"></div>
+    </div>`);
+    document.body.appendChild(d);
+  }
+  d.querySelector('header span').textContent = '运行日志 #'+id;
+  d.classList.add('show');
+  document.getElementById('plog').textContent = '启动中…\n';
+}
+function updateProgressText(t){ const p=document.getElementById('plog'); if(p) p.textContent = t; }
+async function pollProgress(id){
+  if(pollTimer) clearInterval(pollTimer);
+  const tick = async ()=>{
+    try{
+      const log = await call('GET', API+'/progress?id='+id);
+      let t = '';
+      if(log){
+        t += '状态: '+(log.status||'-')+'    拷贝:'+(log.files_copied||0)+'  跳过:'+(log.files_skipped||0)+'  删除:'+(log.files_deleted||0)+'\n';
+        t += '--------------------------------\n';
+        t += (log.detail||'');
+      }
+      updateProgressText(t);
+      if(log && log.status && log.status!=='running'){
+        clearInterval(pollTimer); pollTimer=null;
+        await loadList();
+      }
+    }catch(e){ updateProgressText('获取日志失败: '+e.message); clearInterval(pollTimer); pollTimer=null; }
+  };
+  await tick();
+  pollTimer = setInterval(tick, 1500);
+}
+
+/* ---------------- Editor ---------------- */
+let currentJob = null;
+async function openEditor(id){
+  currentJob = { method:'add_only', schedule_type:'manual', enabled:true, interval_min:60 };
+  if(id){
+    try{ currentJob = await call('GET', API+'/get?id='+id); }
+    catch(e){ alert('加载作业失败: '+e.message); return; }
+  }
+  const j = currentJob;
+  const mask = el(`<div class="mask" id="mask"><div class="modal">
+    <span class="close" id="x">×</span>
+    <h3>${id?'编辑作业':'新建同步作业'}</h3>
+    <div class="grid2">
+      <div><label>名称</label><input id="f_name" value="${esc(j.name||'')}"></div>
+      <div><label>调度方式</label><select id="f_sched">
+        <option value="manual">仅手动</option>
+        <option value="interval">间隔(分钟)</option>
+        <option value="cron">Cron 表达式</option>
+      </select></div>
+    </div>
+    <label>源路径（挂载路径，如 /local1/movies）</label>
+    <input id="f_src" value="${esc(j.src_path||'')}">
+    <label>目标路径</label>
+    <input id="f_dst" value="${esc(j.dst_path||'')}">
+    <div class="grid2">
+      <div><label>同步方法</label><select id="f_method">
+        <option value="add_only">仅新增</option>
+        <option value="full">全同步（覆盖+删多余）</option>
+        <option value="move">移动（拷贝后删源）</option>
+        <option value="incremental">增量(时间+大小)</option>
+        <option value="snapshot">快照(diff)</option>
+      </select></div>
+      <div><label id="lbl_sched">间隔(分钟)</label><input id="f_interval" type="number" value="${j.interval_min||60}"></div>
+    </div>
+    <div id="cronWrap" style="display:none"><label>Cron 表达式（分 时 日 月 周）</label><input id="f_cron" value="${esc(j.cron_expr||'')}" placeholder="0 3 * * *"></div>
+    <div class="grid2">
+      <div><label>最小文件大小(字节, 0=不限)</label><input id="f_min" type="number" value="${j.min_size||0}"></div>
+      <div><label>最大文件大小(字节, 0=不限)</label><input id="f_max" type="number" value="${j.max_size||0}"></div>
+    </div>
+    <label>排除规则（gitignore 风格，每行一条）</label>
+    <textarea id="f_exclude" placeholder="*.tmp&#10;.cache/&#10;node_modules/">${esc(j.exclude||'')}</textarea>
+    <label>排除扩展名（逗号分隔，如 .txt,.log）</label>
+    <input id="f_ext" value="${esc(j.extensions||'')}">
+    <div class="grid2" style="margin-top:12px">
+      <div class="chk"><input type="checkbox" id="f_enabled" ${j.enabled?'checked':''}><label style="margin:0">启用（按调度自动运行）</label></div>
+    </div>
+    <div class="err-banner" id="eerr" style="display:none"></div>
+    <div class="row" style="margin-top:18px;justify-content:flex-end">
+      <button class="btn ghost" id="cancel">取消</button>
+      <button class="btn" id="save">保存</button>
+    </div>
+  </div></div>`);
+  document.body.appendChild(mask);
+  mask.classList.add('show');
+  const schedSel = mask.querySelector('#f_sched');
+  const cronWrap = mask.querySelector('#cronWrap');
+  const antiWrap = mask.querySelector('#antiWrap');
+  const lblSched = mask.querySelector('#lbl_sched');
+  schedSel.value = j.schedule_type||'manual';
+  const syncSched = ()=>{
+    cronWrap.style.display = schedSel.value==='cron' ? 'block':'none';
+    lblSched.textContent = schedSel.value==='cron' ? 'Cron 表达式(备用)' : '间隔(分钟)';
+  };
+  schedSel.onchange = syncSched; syncSched();
+  mask.querySelector('#x').onclick = ()=> mask.remove();
+  mask.querySelector('#cancel').onclick = ()=> mask.remove();
+  mask.querySelector('#save').onclick = async ()=>{
+    const eerr = mask.querySelector('#eerr'); eerr.style.display='none';
+    const payload = {
+      id: j.id||0,
+      name: mask.querySelector('#f_name').value.trim(),
+      src_path: mask.querySelector('#f_src').value.trim(),
+      dst_path: mask.querySelector('#f_dst').value.trim(),
+      method: mask.querySelector('#f_method').value,
+      schedule_type: schedSel.value,
+      interval_min: parseInt(mask.querySelector('#f_interval').value||'60',10),
+      cron_expr: mask.querySelector('#f_cron').value.trim(),
+      min_size: parseInt(mask.querySelector('#f_min').value||'0',10),
+      max_size: parseInt(mask.querySelector('#f_max').value||'0',10),
+      exclude: mask.querySelector('#f_exclude').value,
+      extensions: mask.querySelector('#f_ext').value.trim(),
+      enabled: mask.querySelector('#f_enabled').checked,
+    };
+    try{
+      if(j.id){ await call('POST', API+'/update', payload); }
+      else { await call('POST', API+'/create', payload); }
+      mask.remove(); await loadList();
+    }catch(e){ eerr.style.display='block'; eerr.textContent='保存失败: '+e.message; }
+  };
+}
+
+/* ---------------- boot ---------------- */
+if(TOKEN){ renderMain(); } else { renderLogin(); }
+</script>
+</body>
+</html>

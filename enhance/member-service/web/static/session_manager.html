@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会话管理 - OpenList</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --border: #e2e5ea; --text: #1d2129; --muted: #86909c;
+  --primary: #165dff; --primary-hover: #0e42d2; --danger: #f53f3f;
+  --ok: #00b42a; --ok-bg: #e8ffea; --off: #86909c; --off-bg: #f2f3f5;
+  --radius: 8px; --shadow: 0 2px 12px rgba(0, 0, 0, .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161618; --card: #1f1f22; --border: #2c2c31; --text: #e5e6eb; --muted: #8f959e;
+    --primary: #4c8dff; --primary-hover: #3b78e8; --danger: #f76965;
+    --ok: #27c346; --ok-bg: #16341f; --off: #a9aeb8; --off-bg: #26262b;
+    --shadow: 0 2px 12px rgba(0, 0, 0, .35);
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  background: var(--bg); color: var(--text); font-size: 14px; height: 100vh;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.hdr {
+  background: var(--card); border-bottom: 1px solid var(--border); padding: 12px 20px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; flex-shrink: 0;
+}
+.hdr-title { font-size: 17px; font-weight: 600; }
+.hdr-who { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.tabs { display: flex; gap: 4px; margin-left: auto; }
+.tab {
+  border: 1px solid var(--border); background: transparent; color: var(--muted);
+  padding: 6px 14px; border-radius: var(--radius); cursor: pointer; font-size: 13px;
+}
+.tab:hover { color: var(--text); }
+.tab.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.hdr-close {
+  border: none; background: transparent; color: var(--muted); font-size: 20px;
+  cursor: pointer; width: 32px; height: 32px; border-radius: 50%; line-height: 1;
+}
+.hdr-close:hover { background: var(--off-bg); color: var(--text); }
+.main { flex: 1; overflow: auto; padding: 20px; }
+.hidden { display: none; }
+.loading { color: var(--muted); text-align: center; padding: 60px 0; }
+.empty { color: var(--muted); text-align: center; padding: 60px 0; }
+.empty.err { color: var(--danger); }
+.toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+.info { color: var(--muted); font-size: 13px; }
+.info b { color: var(--text); }
+.table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; box-shadow: var(--shadow); }
+.tbl { width: 100%; border-collapse: collapse; }
+.tbl th, .tbl td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+.tbl th { background: var(--card); color: var(--muted); font-weight: 500; font-size: 12px; position: sticky; top: 0; }
+.tbl tr:last-child td { border-bottom: none; }
+.tbl tbody tr:hover { background: rgba(128, 128, 128, .05); }
+.tbl .dev { max-width: 360px; overflow-wrap: anywhere; word-break: break-word; }
+.th-act, .act { text-align: right; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+.badge.on { background: var(--ok-bg); color: var(--ok); }
+.badge.off { background: var(--off-bg); color: var(--off); }
+.btn {
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  padding: 6px 14px; border-radius: var(--radius); cursor: pointer; font-size: 13px;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.sm { padding: 3px 10px; font-size: 12px; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.danger { border-color: var(--danger); color: var(--danger); }
+.btn.danger:hover { background: var(--danger); color: #fff; }
+.form { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); max-width: 640px; }
+.form-row { margin-bottom: 18px; }
+.form-row label { display: block; font-weight: 500; margin-bottom: 6px; }
+.form-row .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.inp {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--text); font-size: 14px; outline: none;
+}
+.inp:focus { border-color: var(--primary); }
+.inp.num { width: 120px; }
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: var(--text); color: var(--bg); padding: 10px 22px; border-radius: var(--radius);
+  font-size: 13px; box-shadow: var(--shadow); z-index: 1000; opacity: 1; transition: opacity .3s;
+}
+.toast.ok { background: var(--ok); color: #fff; }
+.toast.err { background: var(--danger); color: #fff; }
+.toast.out { opacity: 0; }
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div>
+    <div class="hdr-title">会话管理</div>
+    <div class="hdr-who" id="who">加载中…</div>
+  </div>
+  <div class="tabs" id="tabs" hidden>
+    <button type="button" class="tab is-active" data-tab="sessions">会话列表</button>
+    <button type="button" class="tab" data-tab="users">单用户限制</button>
+    <button type="button" class="tab" data-tab="global">全局设置</button>
+  </div>
+  <button type="button" class="hdr-close" id="closeBtn" title="关闭">✕</button>
+</header>
+<main class="main">
+  <section id="panel-sessions"></section>
+  <section id="panel-users" class="hidden"></section>
+  <section id="panel-global" class="hidden"></section>
+</main>
+<script>
+(function () {
+  'use strict';
+  var TOKEN = localStorage.getItem('token') || '';
+  var ME = null;
+  var sessState = { page: 1, perPage: 50 };
+
+  function $(id) { return document.getElementById(id); }
+
+  function api(path, opts) {
+    opts = opts || {};
+    return fetch('/api' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Authorization': TOKEN, 'Content-Type': 'application/json' },
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (!res || res.code !== 200) { throw new Error((res && res.message) || '请求失败'); }
+      return res.data;
+    });
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts * 1000);
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function toast(msg, ok) {
+    var t = document.createElement('div');
+    t.className = 'toast' + (ok ? ' ok' : ' err');
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 300); }, 2200);
+  }
+
+  function devName(s) {
+    if (s.device_name) return s.device_name;
+    if (s.ua) return s.ua;
+    return '—';
+  }
+
+  /* ================= 会话列表 ================= */
+  function renderSessionsPanel() {
+    var p = $('panel-sessions');
+    p.innerHTML = '<div class="loading">加载中…</div>';
+    var isAdmin = ME && ME.role === 2;
+    var path = isAdmin ? '/admin/session/list' : '/me/session/list';
+    api(path + '?page=1&per_page=200').then(function (data) {
+      var list = data.content || [];
+      var total = data.total || 0;
+      // 前端分页（每页 sessState.perPage，默认 50）
+      var listTotal = list.length;
+      var listPages = Math.max(1, Math.ceil(listTotal / sessState.perPage));
+      if (sessState.page > listPages) sessState.page = listPages;
+      if (sessState.page < 1) sessState.page = 1;
+      var listStart = (sessState.page - 1) * sessState.perPage;
+      var pageItems = list.slice(listStart, listStart + sessState.perPage);
+      var html = '';
+      html += '<div class="toolbar"><div class="info">共 <b>' + total + '</b> 个会话</div>';
+      if (isAdmin) {
+        html += '<button type="button" class="btn danger" id="cleanBtn">清理已踢出/过期会话</button>';
+      }
+      html += '</div>';
+      if (!list.length) {
+        html += '<div class="empty">暂无会话</div>';
+      } else {
+        html += '<div class="table-wrap"><table class="tbl"><thead><tr>';
+        if (isAdmin) html += '<th>用户</th>';
+        html += '<th>设备</th><th>IP</th><th>最近活跃</th><th>登录时间</th><th>状态</th><th>原因</th><th class="th-act">操作</th>';
+        html += '</tr></thead><tbody>';
+        pageItems.forEach(function (s) {
+          html += '<tr>';
+          if (isAdmin) html += '<td>' + esc(s.username) + '</td>';
+          var name = devName(s);
+          html += '<td class="dev" title="' + esc(name) + '">' + esc(name) + '</td>';
+          html += '<td>' + esc(s.ip || '—') + '</td>';
+          html += '<td>' + fmtTime(s.last_active) + '</td>';
+          html += '<td>' + fmtTime(s.created_at) + '</td>';
+          var reasonMap = { 'admin_kick': '管理员踢出', 'ttl_expired': 'TTL过期', 'device_limit': '设备超限' };
+          html += '<td><span class="badge ' + (s.status === 1 ? 'off' : 'on') + '">' + (s.status === 1 ? '已踢出' : '在线') + '</span></td>';
+          html += '<td>' + (s.status === 1 ? (reasonMap[s.kick_reason] || s.kick_reason || '—') : '—') + '</td>';
+          html += '<td class="act">';
+          html += '<button type="button" class="btn sm" data-id="' + s.id + '" data-act="kick">踢出</button> ';
+          html += '<button type="button" class="btn sm danger" data-id="' + s.id + '" data-act="delete">删除</button>';
+          html += '</td>';
+          html += '</tr>';
+        });
+        html += '</tbody></table></div>';
+        html += '<div class="toolbar" style="margin-top:12px"><span class="info">第 ' + sessState.page + ' / ' + listPages + ' 页 · 共 ' + listTotal + ' 条</span>' +
+          '<span style="display:inline-flex;gap:8px;align-items:center;margin-left:auto">' +
+          '<button type="button" class="btn sm" id="sessPrev">上一页</button>' +
+          '<select class="inp" id="sessPerPage" style="width:auto;padding:4px 8px"><option value="20">20</option><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select>' +
+          '<button type="button" class="btn sm" id="sessNext">下一页</button></span></div>';
+      }
+      p.innerHTML = html;
+      var sp = $('sessPrev'); if (sp) sp.addEventListener('click', function () { if (sessState.page > 1) { sessState.page--; renderSessionsPanel(); } });
+      var sn = $('sessNext'); if (sn) sn.addEventListener('click', function () { if (sessState.page < listPages) { sessState.page++; renderSessionsPanel(); } });
+      var spp = $('sessPerPage'); if (spp) { spp.value = sessState.perPage; spp.addEventListener('change', function () { sessState.perPage = parseInt(this.value, 10) || 50; sessState.page = 1; renderSessionsPanel(); }); }
+      var kickPath = isAdmin ? '/admin/session/kick' : '/me/session/kick';
+      var delPath = isAdmin ? '/admin/session/delete' : '/me/session/delete';
+      p.querySelectorAll('button[data-act]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-id');
+          var act = b.getAttribute('data-act');
+          if (act === 'kick') {
+            if (!window.confirm('确定踢出该会话？对应设备将被强制下线。')) return;
+            api(kickPath + '?id=' + id, { method: 'POST' }).then(function () {
+              toast('已踢出', true); renderSessionsPanel();
+            }).catch(function (e) { toast(e.message); });
+          } else {
+            if (!window.confirm('确定删除该会话记录？')) return;
+            api(delPath + '?id=' + id, { method: 'POST' }).then(function () {
+              toast('已删除', true); renderSessionsPanel();
+            }).catch(function (e) { toast(e.message); });
+          }
+        });
+      });
+      var cleanBtn = $('cleanBtn');
+      if (cleanBtn) cleanBtn.addEventListener('click', function () {
+        if (!window.confirm('确定清理所有已踢出/已过期的会话？')) return;
+        api('/admin/session/clean', { method: 'POST' }).then(function () {
+          toast('已清理', true); renderSessionsPanel();
+        }).catch(function (e) { toast(e.message); });
+      });
+    }).catch(function (e) {
+      p.innerHTML = '<div class="empty err">' + esc(e.message) + '</div>';
+    });
+  }
+
+  /* ================= 单用户设备限制 ================= */
+  var usersCache = [];
+  var userState = { page: 1, perPage: 50 };
+  function renderUsersPanel() {
+    var p = $('panel-users');
+    p.innerHTML = '<div class="loading">加载中…</div>';
+    api('/admin/user/list?page=1&per_page=200').then(function (data) {
+      usersCache = data.content || [];
+      var html = '';
+      html += '<div class="toolbar"><div class="info">设置每个用户的设备数量上限（留空 = 使用全局设置，0 = 不限制）</div></div>';
+      html += '<div class="table-wrap"><table class="tbl"><thead><tr>';
+      html += '<th>ID</th><th>用户名</th><th>角色</th><th>设备数量上限</th><th class="th-act">操作</th>';
+      html += '</tr></thead><tbody>';
+      var uTotal = usersCache.length;
+      var uPages = Math.max(1, Math.ceil(uTotal / userState.perPage));
+      if (userState.page > uPages) userState.page = uPages;
+      if (userState.page < 1) userState.page = 1;
+      var uStart = (userState.page - 1) * userState.perPage;
+      var userPageItems = usersCache.slice(uStart, uStart + userState.perPage);
+      userPageItems.forEach(function (u) {
+        var roleName = u.role === 2 ? '管理员' : (u.role === 1 ? '访客' : '普通用户');
+        var mv = (u.max_devices === null || u.max_devices === undefined) ? '' : u.max_devices;
+        html += '<tr>';
+        html += '<td>' + u.id + '</td>';
+        html += '<td>' + esc(u.username) + '</td>';
+        html += '<td>' + roleName + '</td>';
+        html += '<td><input type="number" min="0" step="1" class="inp num" data-uid="' + u.id + '" value="' + esc(mv) + '" placeholder="默认"></td>';
+        html += '<td class="act"><button type="button" class="btn sm primary" data-uid="' + u.id + '">保存</button></td>';
+        html += '</tr>';
+      });
+      html += '</tbody></table></div>';
+      html += '<div class="toolbar" style="margin-top:12px"><span class="info">第 ' + userState.page + ' / ' + uPages + ' 页 · 共 ' + uTotal + ' 条</span>' +
+        '<span style="display:inline-flex;gap:8px;align-items:center;margin-left:auto">' +
+        '<button type="button" class="btn sm" id="ulPrev">上一页</button>' +
+        '<select class="inp" id="ulPerPage" style="width:auto;padding:4px 8px"><option value="20">20</option><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select>' +
+        '<button type="button" class="btn sm" id="ulNext">下一页</button></span></div>';
+      p.innerHTML = html;
+      var up = $('ulPrev'); if (up) up.addEventListener('click', function () { if (userState.page > 1) { userState.page--; renderUsersPanel(); } });
+      var un = $('ulNext'); if (un) un.addEventListener('click', function () { if (userState.page < uPages) { userState.page++; renderUsersPanel(); } });
+      var upp = $('ulPerPage'); if (upp) { upp.value = userState.perPage; upp.addEventListener('change', function () { userState.perPage = parseInt(this.value, 10) || 50; userState.page = 1; renderUsersPanel(); }); }
+      p.querySelectorAll('button[data-uid]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var uid = parseInt(b.getAttribute('data-uid'), 10);
+          var input = p.querySelector('input[data-uid="' + uid + '"]');
+          var user = usersCache.find(function (x) { return x.id === uid; });
+          if (!user) return;
+          var clone = JSON.parse(JSON.stringify(user));
+          var val = input.value.trim();
+          if (val === '') {
+            clone.max_devices = null;
+          } else {
+            var n = parseInt(val, 10);
+            if (isNaN(n) || n < 0) { toast('请输入非负整数'); return; }
+            clone.max_devices = n;
+          }
+          api('/admin/user/update', { method: 'POST', body: clone }).then(function () {
+            toast('已保存', true);
+            user.max_devices = clone.max_devices;
+          }).catch(function (e) { toast(e.message); });
+        });
+      });
+    }).catch(function (e) {
+      p.innerHTML = '<div class="empty err">' + esc(e.message) + '</div>';
+    });
+  }
+
+  /* ================= 全局设置 ================= */
+  var globalSettings = [];
+  function renderGlobalPanel() {
+    var p = $('panel-global');
+    p.innerHTML = '<div class="loading">加载中…</div>';
+    api('/admin/setting/list?group=4').then(function (items) {
+      globalSettings = items || [];
+      function find(key) { return globalSettings.find(function (it) { return it.key === key; }); }
+      var mv = find('max_devices');
+      var es = find('device_eviction_strategy');
+      var ttl = find('device_session_ttl');
+      var html = '';
+      html += '<div class="toolbar"><div class="info">全局设备登录限制，对所有用户生效（与「设置 → 全局」中的配置同步）</div></div>';
+      html += '<div class="form">';
+      html += '<div class="form-row"><label>最大设备数量</label><input type="number" min="0" step="1" class="inp" id="gMax" value="' + esc(mv ? mv.value : '0') + '" placeholder="0 = 不限制"><div class="hint">每个用户同时登录的设备数量上限，0 表示不限制</div></div>';
+      html += '<div class="form-row"><label>超限策略</label><select class="inp" id="gStrategy"><option value="deny"' + (es && es.value === 'deny' ? ' selected' : '') + '>拒绝新设备登录（deny）</option><option value="kick"' + (es && es.value === 'kick' ? ' selected' : '') + '>踢出最早设备（kick）</option></select><div class="hint">超过设备数量上限时：拒绝新设备登录，或踢出最早登录的设备</div></div>';
+      html += '<div class="form-row"><label>设备会话有效期（秒）</label><input type="number" min="0" step="1" class="inp" id="gTtl" value="' + esc(ttl ? ttl.value : '0') + '" placeholder="0 = 永不过期"><div class="hint">设备会话有效时间，超过后该设备需重新登录，0 表示永不过期</div></div>';
+      html += '<div class="form-row"><button type="button" class="btn primary" id="gSave">保存</button></div>';
+      html += '</div>';
+      p.innerHTML = html;
+      $('gSave').addEventListener('click', function () {
+        var body = globalSettings.map(function (it) {
+          var clone = JSON.parse(JSON.stringify(it));
+          if (it.key === 'max_devices') clone.value = String($('gMax').value);
+          if (it.key === 'device_eviction_strategy') clone.value = $('gStrategy').value;
+          if (it.key === 'device_session_ttl') clone.value = String($('gTtl').value);
+          return clone;
+        });
+        api('/admin/setting/save', { method: 'POST', body: body }).then(function () {
+          toast('已保存，全局生效', true); renderGlobalPanel();
+        }).catch(function (e) { toast(e.message); });
+      });
+    }).catch(function (e) {
+      p.innerHTML = '<div class="empty err">' + esc(e.message) + '</div>';
+    });
+  }
+
+  /* ================= 初始化 ================= */
+  function init() {
+    if (!TOKEN) {
+      $('who').textContent = '未登录';
+      $('panel-sessions').innerHTML = '<div class="empty err">未检测到登录状态，请先登录后重试。</div>';
+      return;
+    }
+    api('/me').then(function (me) {
+      ME = me;
+      var isAdmin = me.role === 2;
+      $('who').textContent = isAdmin ? ('管理员：' + me.username) : ('当前用户：' + me.username);
+      if (isAdmin) { $('tabs').hidden = false; }
+      renderSessionsPanel();
+    }).catch(function (e) {
+      $('who').textContent = '获取用户信息失败';
+      $('panel-sessions').innerHTML = '<div class="empty err">' + esc(e.message) + '</div>';
+    });
+  }
+
+  $('closeBtn').addEventListener('click', function () {
+    if (window.parent && window.parent.__closeSessionsOverlay) {
+      window.parent.__closeSessionsOverlay();
+    }
+  });
+
+  $('tabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('.tab');
+    if (!btn) return;
+    $('tabs').querySelectorAll('.tab').forEach(function (t) { t.classList.remove('is-active'); });
+    btn.classList.add('is-active');
+    var tab = btn.getAttribute('data-tab');
+    $('panel-sessions').hidden = tab !== 'sessions';
+    $('panel-users').hidden = tab !== 'users';
+    $('panel-global').hidden = tab !== 'global';
+    if (tab === 'sessions') renderSessionsPanel();
+    if (tab === 'users') renderUsersPanel();
+    if (tab === 'global') renderGlobalPanel();
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

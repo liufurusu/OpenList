@@ -257,6 +257,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/internal/user/status", s.handleInternalUserStatus)
 	mux.HandleFunc("POST /api/internal/download/record", s.handleInternalDownloadRecord)
 
+	// Serve our own UI pages (/ and /static/) so the binary works standalone.
+	s.registerWebRoutes(mux)
+
 	// everything else is forwarded to the official OpenList, so a single
 	// reverse-proxy prefix (/api/me/, /api/admin/, /api/public/) is enough.
 	mux.HandleFunc("/", s.proxyToOpenList)
@@ -275,7 +278,7 @@ func (s *Server) proxyToOpenList(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		failed(w, err.Error())
+		failed(w, "无法连接 OpenList 后端（"+s.cfg.OpenListURL+"）。请先启动 openlist 主程序，或在配置里设置正确的 OPENLIST_URL。")
 		return
 	}
 	defer resp.Body.Close()
