@@ -174,16 +174,26 @@ git config --global http.proxy http://127.0.0.1:新端口
 git config --global https.proxy http://127.0.0.1:新端口
 ```
 
+## CAS 秒传驱动（移动 139 / 天翼 189）
+
+从广雅盘 fork 移植了 CAS 能力，作为**新驱动**加入，官方驱动保持不变：
+
+- `139Yun-CAS` —— 中国移动 139 云盘（含 CAS 秒传 / 恢复、个人洗码和谐）
+- `189CloudPC-CAS` —— 天翼云盘 PC（含 CAS 秒传 / 自动恢复 / 预览 / 清理）
+
+添加存储时在驱动列表里选带 `-CAS` 后缀的即可。CAS 文件解析核心在
+`internal/casmeta`，天翼的和谐记录表 `harmony_records` 会自动迁移建表。
+
+配套新增包：`internal/casmeta`、`internal/harmony`、`internal/liveconfig`、
+`internal/model/harmony.go`。这些驱动跟随官方升级时不会冲突（独立目录）。
+
 ## Windows 开箱即用（不需要 Docker）
 
-Release 里只提供会员服务二进制；要完整运行还需要 OpenList 主程序。
-按下面步骤 5 分钟搞定：
+Release 里提供 `openlist-windows-amd64-cas.zip`（含 CAS 驱动的主程序 + 会员服务 +
+一键启动脚本）以及单独的 `member-service-windows-amd64.exe`。按下面步骤 5 分钟搞定：
 
-1. 下载官方主程序：https://github.com/OpenListTeam/OpenList/releases/latest
-   里的 `openlist-windows-amd64.zip`，解压出 `openlist.exe`
-2. 到本仓库 Release 下载 `member-service-windows-amd64.exe`
-3. 把两个 exe 和 `enhance/deploy/一键启动.bat` 放进同一个文件夹
-4. 双击 `一键启动.bat`，看到 Started 后打开：
+1. 到本仓库 Release 下载 `openlist-windows-amd64-cas.zip`，解压到一个文件夹
+2. 双击 `一键启动.bat`，看到 Started 后打开：
    - OpenList 主程序 http://127.0.0.1:5244
    - 会员中心 http://127.0.0.1:5260
 
@@ -191,3 +201,6 @@ Release 里只提供会员服务二进制；要完整运行还需要 OpenList �
 > 目录。首次使用在文件夹里运行 `openlist.exe admin` 查看管理员密码，
 > 到 http://127.0.0.1:5244 管理后台 → 设置 → 令牌 复制 token，
 > 建 `config.json` 填 `{"admin_token":"你的token"}` 后重启即可管理会员。
+
+（若只想用官方主程序，也可从 https://github.com/OpenListTeam/OpenList/releases/latest
+下载 `openlist-windows-amd64.zip`，再单独下载本仓库的会员服务 exe，但那样不含 CAS 驱动。）
