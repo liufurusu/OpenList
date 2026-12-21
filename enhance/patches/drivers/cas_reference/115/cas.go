@@ -1,3 +1,5 @@
+//go:build ignore
+
 package _115
 
 import (
